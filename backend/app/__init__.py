@@ -24,4 +24,9 @@ def create_app(test_config=None):
     app.register_blueprint(auth_bp)
     app.register_blueprint(cart_bp)
     app.register_blueprint(orders_bp)
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
     return app
