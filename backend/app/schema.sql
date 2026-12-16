@@ -1,0 +1,1 @@
+-- Add the application tables here as the data model is defined.
