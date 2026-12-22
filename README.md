@@ -109,6 +109,9 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+export KOMRERK_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+python -m flask --app app init-db
+python seed.py
 python -m flask --app app run --debug --port 5000
 ```
 
@@ -118,6 +121,9 @@ On Windows PowerShell, run these commands from the repository root.
 cd backend
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:KOMRERK_SECRET_KEY = (& .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))")
+.\.venv\Scripts\python.exe -m flask --app app init-db
+.\.venv\Scripts\python.exe seed.py
 .\.venv\Scripts\python.exe -m flask --app app run --debug --port 5000
 ```
 
@@ -143,14 +149,14 @@ After adding the Day 1 health route, open `http://127.0.0.1:5000/api/health` in 
 
 Day 1 uses the health route alone. From Day 2 onward, the app uses `backend/app/schema.sql` to create tables and `backend/seed.py` to add sample data.
 
-This README uses `init-db` as the suggested Flask command name. After registering it and adding the seed script, run the following from `backend/` with your virtual environment active. On Windows you can use `.\.venv\Scripts\python.exe` in place of `python`.
+Step 2 already runs this setup before starting Flask. To repeat setup from `backend/`, use the following commands with the virtual environment active and `KOMRERK_SECRET_KEY` set.
 
 ```bash
 python -m flask --app app init-db
 python seed.py
 ```
 
-Store the generated database at `backend/instance/komrerk.sqlite3`. Build the setup command to create missing tables and preserve existing data. Use a fresh demo database when testing a clean install. Once account seeding is ready, use the local demo admin created by the seed script and register a test customer through the app.
+Store the generated database at `backend/instance/komrerk.sqlite3`. The setup command creates missing tables and preserves existing data. After `init-db`, `python seed.py` adds the sample drinks and one local demo admin. The default demo admin is `demo-admin` with password `LocalDemoAdmin-ChangeMe-2026`; it is for local learning only. You can set `KOMRERK_DEMO_ADMIN_PASSWORD` before seeding to choose another password. Register a separate customer account through the API when checking customer permissions.
 
 ### Local configuration
 
@@ -159,9 +165,9 @@ Store the generated database at `backend/instance/komrerk.sqlite3`. Build the se
 | Flask API address | `http://127.0.0.1:5000` |
 | Vite frontend address | Read the address in Terminal 2, usually `http://localhost:5173`. |
 | SQLite file | `backend/instance/komrerk.sqlite3` |
-| `KOMRERK_SECRET_KEY` | Suggested name for the local environment variable Flask reads after sign-in is added. |
+| `KOMRERK_SECRET_KEY` | Required random secret used to sign Flask session cookies. |
 
-Once the app reads `KOMRERK_SECRET_KEY`, generate and set a local value in the terminal where you run Flask.
+Flask requires `KOMRERK_SECRET_KEY` before it starts. Keep the same value in the terminal where you run `init-db` and `seed.py`; if you open a new terminal, set it there too.
 
 **macOS or Linux** with the virtual environment active
 
@@ -204,11 +210,34 @@ These are the routes named in the development plan and daily file guide. Add req
 | --- | --- | --- |
 | `GET /api/health` | Public | Check that Flask is running. |
 | `GET /api/products` | Public | List active beverages and packaging options. |
+| `POST /api/auth/register` | Public | Create a customer account. |
+| `POST /api/auth/login` | Public | Sign in and receive a Flask session cookie. |
+| `POST /api/auth/logout` | Public | Clear the current session cookie. |
+| `GET /api/auth/current-user` | Signed in | Return the signed-in user and role. |
+| `GET /api/auth/admin-check` | Admin | Demonstrate that customers are rejected by an admin-only route. |
 | `POST /api/orders/quote` | Signed-in customer | Calculate the cart total for delivery or pickup. |
 | `POST /api/orders` | Signed-in customer | Save the reviewed order and reserve stock. |
 | `GET /api/orders` | Signed-in customer | Show that customer’s orders. |
 
 Flask checks the signed-in user and their role before protected operations. The admin link in React helps with navigation. Permission checks happen in Flask.
+
+### Try sign-in in Postman
+
+Use the same base host (`http://127.0.0.1:5000`) for each request so Postman reuses the Flask session cookie.
+
+1. Create a customer with `POST /api/auth/register`. In **Body → raw → JSON**, send:
+
+   ```json
+   {"login_name":"sokha","password":"sample-password-123"}
+   ```
+
+2. Sign in with `POST /api/auth/login` and the same JSON. Postman saves the session cookie from the response.
+3. Send `GET /api/auth/current-user`. The response should show `"role":"customer"`.
+4. Send `GET /api/auth/admin-check`. A customer should receive `403`.
+5. Send `POST /api/auth/logout`, then repeat the current-user request. It should receive `401`.
+6. Sign in as the seeded `demo-admin` and repeat `/api/auth/admin-check`. It should receive `200`.
+
+Postman’s cookie manager shows whether the session cookie was stored. Do not copy the cookie into the JSON body; Postman sends it automatically for the same host.
 
 ## Test the main flows
 
