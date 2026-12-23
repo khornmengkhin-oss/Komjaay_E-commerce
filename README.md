@@ -210,6 +210,9 @@ These are the routes named in the development plan and daily file guide. Add req
 | --- | --- | --- |
 | `GET /api/health` | Public | Check that Flask is running. |
 | `GET /api/products` | Public | List active beverages and packaging options. |
+| `GET /api/products/admin` | Admin | List all catalog items, package options, and active seeded categories. |
+| `POST /api/products` | Admin | Create a beverage and its package options. |
+| `PUT /api/products/<product_id>` | Admin | Edit a beverage, stock, status, and package options. |
 | `POST /api/auth/register` | Public | Create a customer account. |
 | `POST /api/auth/login` | Public | Sign in and receive a Flask session cookie. |
 | `POST /api/auth/logout` | Public | Clear the current session cookie. |
@@ -242,6 +245,25 @@ Postman’s cookie manager shows whether the session cookie was stored. Do not c
 ## Test the main flows
 
 Use demo data. Check API responses in Postman and repeat the flows in the browser. Record the results in `docs/test-checklist.md`.
+
+### Day 5: Register, sign in, and sign out in the browser
+
+Start Flask using step 2 under [Run locally](#run-locally). In a second terminal, start the React app from the project root:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open the Vite address, usually `http://localhost:5173/register`, and follow this flow:
+
+1. Create an account with a 3–80 character account name and a password of at least 8 characters.
+2. Follow the confirmation link to `/signin` and sign in with the account you just created.
+3. Refresh the page. Your account name should still appear in the header because Flask restores the session from its browser cookie.
+4. Click **Sign out**. The header should return to the signed-out state.
+5. To see the **Admin** link, sign in as the seeded `demo-admin` account. The local default password is `LocalDemoAdmin-ChangeMe-2026` unless you changed `KOMRERK_DEMO_ADMIN_PASSWORD` before seeding.
+
+The Admin link opens catalog management. Admins can add or edit products, stock, package prices, and active status; saved changes flow through to the public catalog.
 
 | Check | Expected result |
 | --- | --- |

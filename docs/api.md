@@ -37,3 +37,47 @@ future admin actions should use the same `admin_required` decorator.
 ## Products
 
 - `GET /products` — browse active products and options.
+- `GET /products/admin` — list all products, options, and active categories. Admin only.
+- `POST /products` — create a product and its first package options. Admin only.
+- `PUT /products/<product_id>` — edit product details and package options. Admin only.
+
+The admin list includes inactive products and package options so they can be
+edited or reactivated. Categories are read from the active seeded categories;
+the catalog API does not create categories.
+
+Create and update requests use the same JSON shape:
+
+```json
+{
+  "name": "Cola",
+  "description": "Cola in a can",
+  "category_id": 1,
+  "stock_units": 36,
+  "is_active": true,
+  "options": [
+    {
+      "id": 1,
+      "name": "Single can",
+      "package_size": 1,
+      "price": 1500,
+      "is_active": true
+    },
+    {
+      "id": null,
+      "name": "Carton of 24",
+      "package_size": 24,
+      "price": 30000,
+      "is_active": true
+    }
+  ]
+}
+```
+
+For a new product, omit `id` or send `null` for each new package option.
+Existing package IDs must belong to the edited product. Include each saved
+option that the form manages; omitted options are left unchanged. Prices are
+whole numbers in Cambodian riel, package size is a positive whole number, and
+stock is a non-negative whole number. Disabling a saved package keeps its
+record and removes it from the public catalog. These writes require an admin
+session; unauthenticated requests receive `401`, and customer requests receive
+`403`.
