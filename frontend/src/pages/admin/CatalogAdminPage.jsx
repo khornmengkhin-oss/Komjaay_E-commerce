@@ -1255,8 +1255,15 @@ export default function CatalogAdminPage() {
                 </label>
                 <div className="admin-image-field admin-form-field--wide">
                   <span className="admin-image-field__label">
-                    Product image <small>Optional</small>
+                    {draft.family_name?.trim() ? "Flavor image" : "Product image"}{" "}
+                    <small>Optional</small>
                   </span>
+                  {draft.family_name?.trim() && (
+                    <p className="admin-field-help">
+                      This flavor’s image appears in the flavor picker and on its
+                      product card.
+                    </p>
+                  )}
                   <div className="admin-image-upload">
                     <div
                       className={
@@ -1299,8 +1306,12 @@ export default function CatalogAdminPage() {
                         {selectedImage
                           ? selectedImage.name
                           : draft.image_url
-                            ? "Product image saved"
-                            : "Add a photo to this product card"}
+                            ? draft.family_name?.trim()
+                              ? "Flavor image saved"
+                              : "Product image saved"
+                            : draft.family_name?.trim()
+                              ? "Add an image for this flavor"
+                              : "Add a photo to this product card"}
                       </strong>
                       <p>
                         PNG, JPG, or WEBP · up to 5 MB
@@ -1315,14 +1326,20 @@ export default function CatalogAdminPage() {
                           onChange={handleImageSelection}
                           disabled={isSaving}
                           aria-label={
-                            draft.image_url
-                              ? "Replace product image"
-                              : "Upload product image"
+                            draft.family_name?.trim()
+                              ? draft.image_url
+                                ? "Replace flavor image"
+                                : "Upload flavor image"
+                              : draft.image_url
+                                ? "Replace product image"
+                                : "Upload product image"
                           }
                         />
                         <span>
                           {selectedImage || draft.image_url
-                            ? "Choose another image"
+                            ? draft.family_name?.trim()
+                              ? "Change flavor image"
+                              : "Choose another image"
                             : "Choose image"}
                         </span>
                       </label>
