@@ -17,6 +17,8 @@ def get_db():
         _ensure_product_image_position_columns(g.db)
         _ensure_product_flavor_columns(g.db)
         _ensure_product_flavors_table(g.db)
+        _ensure_cart_item_flavor_columns(g.db)
+        _ensure_order_item_flavor_columns(g.db)
         _ensure_order_cancellation_column(g.db)
         _ensure_business_applications_table(g.db)
 
@@ -138,6 +140,169 @@ def _ensure_product_flavors_table(connection):
         """
         CREATE INDEX IF NOT EXISTS idx_product_flavors_product_order
         ON product_flavors(product_id, sort_order, id)
+        """
+    )
+    connection.commit()
+
+
+def _ensure_cart_item_flavor_columns(connection):
+    """Keep saved cart lines distinct by selected flavor and image snapshot."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cart_items'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(cart_items)").fetchall()
+    }
+    required_columns = {"flavor_id", "flavor_name", "flavor_image_url"}
+    if not required_columns.issubset(columns):
+        flavor_id = "flavor_id" if "flavor_id" in columns else "NULL"
+        flavor_name = "flavor_name" if "flavor_name" in columns else "NULL"
+        flavor_image_url = (
+            "flavor_image_url" if "flavor_image_url" in columns else "NULL"
+        )
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """
+                CREATE TABLE cart_items_with_flavors (
+                    id INTEGER PRIMARY KEY,
+                    cart_id INTEGER NOT NULL,
+                    option_id INTEGER NOT NULL,
+                    flavor_id INTEGER,
+                    flavor_name TEXT,
+                    flavor_image_url TEXT,
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE,
+                    FOREIGN KEY (option_id) REFERENCES product_options(id) ON DELETE RESTRICT
+                )
+                """
+            )
+            connection.execute(
+                f"""
+                INSERT INTO cart_items_with_flavors
+                    (id, cart_id, option_id, flavor_id, flavor_name,
+                     flavor_image_url, quantity)
+                SELECT id, cart_id, option_id, {flavor_id}, {flavor_name},
+                       {flavor_image_url}, quantity
+                FROM cart_items
+                """
+            )
+            connection.execute("DROP TABLE cart_items")
+            connection.execute(
+                "ALTER TABLE cart_items_with_flavors RENAME TO cart_items"
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+    existing_index = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' "
+        "AND name = 'idx_cart_items_cart_option_flavor'"
+    ).fetchone()
+    if existing_index and "flavor_name" not in existing_index["sql"]:
+        connection.execute("DROP INDEX idx_cart_items_cart_option_flavor")
+
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_cart_items_cart_option_flavor
+        ON cart_items(
+            cart_id,
+            option_id,
+            COALESCE(flavor_id, 0),
+            COALESCE(flavor_name, ''),
+            COALESCE(flavor_image_url, '')
+        )
+        """
+    )
+    connection.commit()
+
+
+def _ensure_order_item_flavor_columns(connection):
+    """Add durable flavor labels and image snapshots to placed orders."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'order_items'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(order_items)").fetchall()
+    }
+    required_columns = {"flavor_id", "flavor_name", "flavor_image_url"}
+    if not required_columns.issubset(columns):
+        flavor_id = "flavor_id" if "flavor_id" in columns else "NULL"
+        flavor_name = "flavor_name" if "flavor_name" in columns else "NULL"
+        flavor_image_url = (
+            "flavor_image_url" if "flavor_image_url" in columns else "NULL"
+        )
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """
+                CREATE TABLE order_items_with_flavors (
+                    id INTEGER PRIMARY KEY,
+                    order_id INTEGER NOT NULL,
+                    product_id INTEGER NOT NULL,
+                    product_name TEXT NOT NULL,
+                    option_id INTEGER NOT NULL,
+                    option_name TEXT NOT NULL,
+                    flavor_id INTEGER,
+                    flavor_name TEXT,
+                    flavor_image_url TEXT,
+                    package_size INTEGER NOT NULL CHECK (package_size > 0),
+                    unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+                    quantity INTEGER NOT NULL CHECK (quantity > 0),
+                    line_subtotal INTEGER NOT NULL CHECK (line_subtotal >= 0),
+                    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+                    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (option_id) REFERENCES product_options(id) ON DELETE RESTRICT
+                )
+                """
+            )
+            connection.execute(
+                f"""
+                INSERT INTO order_items_with_flavors
+                    (id, order_id, product_id, product_name, option_id, option_name,
+                     flavor_id, flavor_name, flavor_image_url, package_size,
+                     unit_price, quantity, line_subtotal)
+                SELECT id, order_id, product_id, product_name, option_id, option_name,
+                       {flavor_id}, {flavor_name}, {flavor_image_url}, package_size,
+                       unit_price, quantity, line_subtotal
+                FROM order_items
+                """
+            )
+            connection.execute("DROP TABLE order_items")
+            connection.execute(
+                "ALTER TABLE order_items_with_flavors RENAME TO order_items"
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+    existing_index = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' "
+        "AND name = 'idx_order_items_order_option_flavor'"
+    ).fetchone()
+    if existing_index and "flavor_name" not in existing_index["sql"]:
+        connection.execute("DROP INDEX idx_order_items_order_option_flavor")
+
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_order_items_order_option_flavor
+        ON order_items(
+            order_id,
+            option_id,
+            COALESCE(flavor_id, 0),
+            COALESCE(flavor_name, ''),
+            COALESCE(flavor_image_url, '')
+        )
         """
     )
     connection.commit()

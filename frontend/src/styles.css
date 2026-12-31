@@ -1089,6 +1089,37 @@ h3 {
   border-bottom: 1px solid var(--line);
 }
 
+.cart-item__product {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.cart-item__image {
+  width: 64px;
+  height: 78px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.cart-item__image img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  padding: 3px;
+  object-fit: contain;
+}
+
+.cart-item__details {
+  min-width: 0;
+}
+
 .cart-item:first-child {
   border-top: 1px solid var(--line);
 }
@@ -1114,6 +1145,13 @@ h3 {
 .cart-item__unit-price {
   color: var(--muted);
   font-size: 0.88rem;
+}
+
+.cart-item__flavor {
+  margin: 0 0 4px;
+  color: var(--brand);
+  font-size: 0.88rem;
+  font-weight: 700;
 }
 
 .cart-item__quantity {
@@ -3090,7 +3128,7 @@ h3 {
     padding: 17px 0;
   }
 
-  .cart-item__details {
+  .cart-item__product {
     grid-column: 1 / -1;
   }
 
@@ -3670,6 +3708,46 @@ h3 {
 .shopping-flavor-card--selected {
   border-color: var(--brand);
   background: var(--brand-soft);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.shopping-flavor-select {
+  position: relative;
+  width: 100%;
+  min-height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shopping-flavor-select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 7px;
+}
+
+.shopping-flavor-selected-mark {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--brand);
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 800;
+  box-shadow: 0 1px 5px rgba(38, 13, 17, 0.25);
 }
 
 .shopping-flavor-image {
@@ -3705,6 +3783,13 @@ h3 {
 
 .shopping-flavor-copy strong {
   font-size: 0.86rem;
+}
+
+.shopping-flavor-hint {
+  min-height: 1.25em;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 
 .shopping-flavor-copy small {

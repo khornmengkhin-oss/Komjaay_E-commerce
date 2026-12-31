@@ -204,9 +204,15 @@ export default function MyOrders({ isAuthenticated }) {
               <div className="order-card__items">
                 <span className="field-label">Items</span>
                 <ul>
-                  {order.items.map((item) => (
-                    <li key={`${order.id}-${item.option_id}`}>
-                      <span>{item.product_name} · {item.option_name}</span>
+                  {order.items.map((item, index) => (
+                    <li
+                      key={`${order.id}-${item.option_id}-${item.flavor_id ?? "default"}-${index}`}
+                    >
+                      <span>
+                        {item.product_name}
+                        {item.flavor_name ? ` · ${item.flavor_name}` : ""}
+                        {` · ${item.option_name}`}
+                      </span>
                       <span>{item.quantity} × {formatPrice(item.unit_price)}</span>
                     </li>
                   ))}

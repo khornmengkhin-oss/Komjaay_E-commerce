@@ -66,6 +66,7 @@ def _order_to_dict(order_id, include_customer=False):
         """
         SELECT
             product_id, product_name, option_id, option_name,
+            flavor_id, flavor_name, flavor_image_url,
             package_size, unit_price, quantity, line_subtotal
         FROM order_items
         WHERE order_id = ?
@@ -91,6 +92,9 @@ def _order_to_dict(order_id, include_customer=False):
                 "product_name": item["product_name"],
                 "option_id": item["option_id"],
                 "option_name": item["option_name"],
+                "flavor_id": item["flavor_id"],
+                "flavor_name": item["flavor_name"],
+                "flavor_image_url": item["flavor_image_url"],
                 "package_size": item["package_size"],
                 "unit_price": item["unit_price"],
                 "quantity": item["quantity"],
@@ -406,9 +410,10 @@ def create_order(user_id, checkout_key, submitted_quote):
                 """
                 INSERT INTO order_items (
                     order_id, product_id, product_name, option_id, option_name,
+                    flavor_id, flavor_name, flavor_image_url,
                     package_size, unit_price, quantity, line_subtotal
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     order_id,
@@ -416,6 +421,9 @@ def create_order(user_id, checkout_key, submitted_quote):
                     item["product_name"],
                     item["option_id"],
                     item["option_name"],
+                    item["flavor_id"],
+                    item["flavor_name"],
+                    item["flavor_image_url"],
                     item["package_size"],
                     item["unit_price"],
                     item["quantity"],

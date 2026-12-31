@@ -215,18 +215,18 @@ export async function getCart() {
 }
 
 /** Add one or more packages of an option to the signed-in customer's cart. */
-export async function addCartItem(optionId, quantity = 1) {
+export async function addCartItem(optionId, quantity = 1, flavorId = null) {
   const result = await apiRequest("/cart/items", {
     method: "POST",
-    body: JSON.stringify({ option_id: optionId, quantity }),
+    body: JSON.stringify({ option_id: optionId, quantity, flavor_id: flavorId }),
   });
 
   return result.cart;
 }
 
 /** Set the saved quantity for a packaging option. */
-export async function updateCartItemQuantity(optionId, quantity) {
-  const result = await apiRequest(`/cart/items/${optionId}`, {
+export async function updateCartItemQuantity(cartItemId, quantity) {
+  const result = await apiRequest(`/cart/items/${cartItemId}`, {
     method: "PUT",
     body: JSON.stringify({ quantity }),
   });
@@ -235,8 +235,8 @@ export async function updateCartItemQuantity(optionId, quantity) {
 }
 
 /** Remove a packaging option from the signed-in customer's cart. */
-export async function removeCartItem(optionId) {
-  const result = await apiRequest(`/cart/items/${optionId}`, {
+export async function removeCartItem(cartItemId) {
+  const result = await apiRequest(`/cart/items/${cartItemId}`, {
     method: "DELETE",
   });
 

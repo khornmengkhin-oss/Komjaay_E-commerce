@@ -119,7 +119,9 @@ export default function OrdersAdminPage() {
         order.order_number,
         order.customer?.login_name,
         order.cancellation_reason,
-        ...order.items.map((item) => `${item.product_name} ${item.option_name}`),
+        ...order.items.map(
+          (item) => `${item.product_name} ${item.flavor_name ?? ""} ${item.option_name}`,
+        ),
       ].join(" ").toLowerCase();
       return matchesFulfillment && matchesStatus && (!query || searchableText.includes(query));
     });
@@ -316,11 +318,16 @@ export default function OrdersAdminPage() {
                     <section className="order-admin-items" aria-label="Order items">
                       <h4>Items</h4>
                       <ul>
-                        {order.items.map((item) => (
-                          <li key={`${order.id}-${item.option_id}`}>
+                        {order.items.map((item, index) => (
+                          <li
+                            key={`${order.id}-${item.option_id}-${item.flavor_id ?? "default"}-${index}`}
+                          >
                             <div>
                               <strong>{item.product_name}</strong>
-                              <span>{item.option_name} · {item.package_size} {item.package_size === 1 ? "unit" : "units"}</span>
+                              <span>
+                                {item.flavor_name ? `${item.flavor_name} · ` : ""}
+                                {item.option_name} · {item.package_size} {item.package_size === 1 ? "unit" : "units"}
+                              </span>
                             </div>
                             <span className="order-admin-item-quantity">× {item.quantity}</span>
                           </li>

@@ -4,6 +4,7 @@ import {
   removeCartItem,
   updateCartItemQuantity,
 } from "../../api/client.js";
+import { getProductImageSource } from "../../utils/productPresentation.js";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
@@ -24,7 +25,7 @@ export default function Cart({ isAuthenticated }) {
   const [isLoading, setIsLoading] = useState(isAuthenticated);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [pendingOptionId, setPendingOptionId] = useState(null);
+  const [pendingCartItemId, setPendingCartItemId] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -62,8 +63,8 @@ export default function Cart({ isAuthenticated }) {
     };
   }, [isAuthenticated, loadAttempt]);
 
-  async function runCartAction(optionId, action, actionType) {
-    setPendingOptionId(optionId);
+  async function runCartAction(cartItemId, action, actionType) {
+    setPendingCartItemId(cartItemId);
     setPendingAction(actionType);
     setActionError("");
 
@@ -77,7 +78,7 @@ export default function Cart({ isAuthenticated }) {
           : "We couldn’t update your cart. Please try again.",
       );
     } finally {
-      setPendingOptionId(null);
+      setPendingCartItemId(null);
       setPendingAction("");
     }
   }
@@ -86,16 +87,16 @@ export default function Cart({ isAuthenticated }) {
     if (!Number.isSafeInteger(quantity) || quantity < 1) return;
 
     runCartAction(
-      item.option_id,
-      () => updateCartItemQuantity(item.option_id, quantity),
+      item.cart_item_id,
+      () => updateCartItemQuantity(item.cart_item_id, quantity),
       "quantity",
     );
   }
 
   function removeItem(item) {
     runCartAction(
-      item.option_id,
-      () => removeCartItem(item.option_id),
+      item.cart_item_id,
+      () => removeCartItem(item.cart_item_id),
       "remove",
     );
   }
@@ -178,21 +179,42 @@ export default function Cart({ isAuthenticated }) {
             )}
 
             {cart.items.map((item) => {
-              const isPending = pendingOptionId === item.option_id;
-              const isUpdating = pendingOptionId !== null;
+              const isPending = pendingCartItemId === item.cart_item_id;
+              const isUpdating = pendingCartItemId !== null;
 
               return (
-                <article className="cart-item" key={item.option_id}>
-                  <div className="cart-item__details">
-                    <p className="cart-item__eyebrow">{item.option_name}</p>
-                    <h2>{item.product_name}</h2>
-                    <p className="cart-item__package-size">
-                      {item.package_size}{" "}
-                      {item.package_size === 1 ? "unit" : "units"} per package
-                    </p>
-                    <p className="cart-item__unit-price">
-                      {formatPrice(item.unit_price)} per package
-                    </p>
+                <article className="cart-item" key={item.cart_item_id}>
+                  <div className="cart-item__product">
+                    <div className="cart-item__image">
+                      <img
+                        src={getProductImageSource({
+                          name: item.product_name,
+                          image_url:
+                            item.flavor_image_url || item.product_image_url,
+                        })}
+                        alt={
+                          item.flavor_name
+                            ? `${item.flavor_name} flavor of ${item.product_name}`
+                            : `${item.product_name} product`
+                        }
+                        width="64"
+                        height="78"
+                      />
+                    </div>
+                    <div className="cart-item__details">
+                      <p className="cart-item__eyebrow">{item.option_name}</p>
+                      <h2>{item.product_name}</h2>
+                      {item.flavor_name && (
+                        <p className="cart-item__flavor">{item.flavor_name} flavor</p>
+                      )}
+                      <p className="cart-item__package-size">
+                        {item.package_size}{" "}
+                        {item.package_size === 1 ? "unit" : "units"} per package
+                      </p>
+                      <p className="cart-item__unit-price">
+                        {formatPrice(item.unit_price)} per package
+                      </p>
+                    </div>
                   </div>
 
                   <div

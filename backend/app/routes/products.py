@@ -236,6 +236,28 @@ def _remove_saved_product_image(image_url):
     _remove_uploaded_image(image_path)
 
 
+def _remove_saved_flavor_image_if_unused(image_url):
+    """Keep flavor image snapshots alive for carts and placed orders."""
+    if not image_url:
+        return
+
+    referenced = get_db().execute(
+        """
+        SELECT 1 FROM cart_items WHERE flavor_image_url = ?
+        UNION ALL
+        SELECT 1 FROM order_items WHERE flavor_image_url = ?
+        UNION ALL
+        SELECT 1 FROM product_flavors WHERE image_url = ?
+        UNION ALL
+        SELECT 1 FROM products WHERE image_url = ?
+        LIMIT 1
+        """,
+        (image_url, image_url, image_url, image_url),
+    ).fetchone()
+    if referenced is None:
+        _remove_saved_product_image(image_url)
+
+
 def _save_product(
     product_id, data, uploaded_image=None, uploaded_flavor_images=None
 ):
@@ -515,7 +537,7 @@ def _save_product(
     if new_image_path and previous_image_url != image_url:
         _remove_saved_product_image(previous_image_url)
     for image_url_to_remove in retired_flavor_image_urls:
-        _remove_saved_product_image(image_url_to_remove)
+        _remove_saved_flavor_image_if_unused(image_url_to_remove)
 
     status = 201 if product_id is None else 200
     return {

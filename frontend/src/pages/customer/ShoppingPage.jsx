@@ -21,6 +21,8 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
   const [addActionError, setAddActionError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
   const [pendingOptionId, setPendingOptionId] = useState(null);
+  const [pendingCartItemId, setPendingCartItemId] = useState(null);
+  const [selectedFlavorId, setSelectedFlavorId] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -92,17 +94,32 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
     () => products.find((item) => Number(item.id) === Number(selectedProductId)),
     [products, selectedProductId],
   );
+  const flavors = product?.flavors ?? [];
+
+  useEffect(() => {
+    setSelectedFlavorId(null);
+    setAddActionError("");
+  }, [selectedProductId]);
 
   async function handleAddToCart(option) {
+    if (flavors.length > 0 && selectedFlavorId === null) {
+      setAddActionError("Choose a flavor before adding this package to your cart.");
+      return;
+    }
+    const selectedFlavor = flavors.find(
+      (flavor) => Number(flavor.id) === Number(selectedFlavorId),
+    );
     setPendingOptionId(option.id);
     setActionMessage("");
     setAddActionError("");
 
     try {
-      const updatedCart = await addCartItem(option.id);
+      const updatedCart = await addCartItem(option.id, 1, selectedFlavorId);
       setCart(updatedCart);
       setCartError("");
-      setActionMessage(`${option.name} added to your cart.`);
+      setActionMessage(
+        `${selectedFlavor ? `${selectedFlavor.name} · ` : ""}${option.name} added to your cart.`,
+      );
     } catch (error) {
       if (error?.status === 401) {
         setActionMessage("Sign in to add a package to your saved cart.");
@@ -119,7 +136,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
   }
 
   async function runCartAction(item, action, actionType) {
-    setPendingOptionId(item.option_id);
+    setPendingCartItemId(item.cart_item_id);
     setPendingAction(actionType);
     setCartActionError("");
 
@@ -132,7 +149,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
           : "We couldn’t update your cart. Please try again.",
       );
     } finally {
-      setPendingOptionId(null);
+      setPendingCartItemId(null);
       setPendingAction("");
     }
   }
@@ -141,7 +158,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
     if (!Number.isSafeInteger(quantity) || quantity < 1) return;
     runCartAction(
       item,
-      () => updateCartItemQuantity(item.option_id, quantity),
+      () => updateCartItemQuantity(item.cart_item_id, quantity),
       "quantity",
     );
   }
@@ -192,8 +209,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
   }
 
   const cartItems = cart?.items ?? [];
-  const isCartUpdating = pendingOptionId !== null;
-  const flavors = product.flavors ?? [];
+  const isCartUpdating = pendingOptionId !== null || pendingCartItemId !== null;
 
   return (
     <main className="shopping-page">
@@ -264,32 +280,57 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                 <div className="shopping-flavor-list">
                   {flavors.map((flavor) => (
                     <article
-                      className="shopping-flavor-card"
+                      className={
+                        Number(selectedFlavorId) === Number(flavor.id)
+                          ? "shopping-flavor-card shopping-flavor-card--selected"
+                          : "shopping-flavor-card"
+                      }
                       key={flavor.id}
                     >
-                      <span className="shopping-flavor-image">
-                        <img
-                          src={
-                            flavor.image_url
-                              ? getProductImageSource({
-                                  name: flavor.name,
-                                  category: product.category,
-                                  image_url: flavor.image_url,
-                                })
-                              : getProductImageSource(product)
-                          }
-                          alt={`${flavor.name} flavor`}
-                          width="72"
-                          height="88"
-                          loading="lazy"
-                        />
-                      </span>
-                      <span className="shopping-flavor-copy">
-                        <strong>{flavor.name}</strong>
-                      </span>
+                      <button
+                        type="button"
+                        className="shopping-flavor-select"
+                        aria-pressed={Number(selectedFlavorId) === Number(flavor.id)}
+                        onClick={() => {
+                          setSelectedFlavorId(flavor.id);
+                          setAddActionError("");
+                          setActionMessage("");
+                        }}
+                      >
+                        <span className="shopping-flavor-image">
+                          <img
+                            src={
+                              flavor.image_url
+                                ? getProductImageSource({
+                                    name: flavor.name,
+                                    category: product.category,
+                                    image_url: flavor.image_url,
+                                  })
+                                : getProductImageSource(product)
+                            }
+                            alt=""
+                            width="72"
+                            height="88"
+                            loading="lazy"
+                          />
+                        </span>
+                        <span className="shopping-flavor-copy">
+                          <strong>{flavor.name}</strong>
+                        </span>
+                        {Number(selectedFlavorId) === Number(flavor.id) && (
+                          <span className="shopping-flavor-selected-mark" aria-hidden="true">
+                            ✓
+                          </span>
+                        )}
+                      </button>
                     </article>
                   ))}
                 </div>
+                <p className="shopping-flavor-hint" aria-live="polite">
+                  {selectedFlavorId === null
+                    ? "Select a flavor before adding a package."
+                    : `Selected: ${flavors.find((flavor) => Number(flavor.id) === Number(selectedFlavorId))?.name ?? "Flavor"}`}
+                </p>
               </section>
             )}
 
@@ -330,7 +371,12 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                           className="add-to-cart-button"
                           type="button"
                           onClick={() => handleAddToCart(option)}
-                          disabled={!option.available || pendingOptionId !== null}
+                          disabled={
+                            !option.available ||
+                            pendingOptionId !== null ||
+                            pendingCartItemId !== null ||
+                            (flavors.length > 0 && selectedFlavorId === null)
+                          }
                         >
                           {!option.available
                             ? "Unavailable"
@@ -415,17 +461,24 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
               )}
               <ul className="shopping-cart-items">
                 {cartItems.map((item) => {
-                  const isPending = pendingOptionId === item.option_id;
+                  const isPending = pendingCartItemId === item.cart_item_id;
                   const itemProduct = products.find(
                     (candidate) => Number(candidate.id) === Number(item.product_id),
                   );
                   return (
-                    <li className="shopping-cart-item" key={item.option_id}>
+                    <li className="shopping-cart-item" key={item.cart_item_id}>
                       <div className="shopping-cart-item-image">
-                        {itemProduct ? (
+                        {item.flavor_image_url || item.product_image_url || itemProduct ? (
                           <img
-                            src={getProductImageSource(itemProduct)}
-                            alt=""
+                            src={getProductImageSource({
+                              name: item.product_name,
+                              category: itemProduct?.category,
+                              image_url:
+                                item.flavor_image_url ||
+                                item.product_image_url ||
+                                itemProduct?.image_url,
+                            })}
+                            alt={item.flavor_name ? `${item.flavor_name} flavor` : ""}
                             width="46"
                             height="58"
                           />
@@ -435,6 +488,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                       </div>
                       <div className="shopping-cart-item-copy">
                         <strong>{item.product_name}</strong>
+                        {item.flavor_name && <span>{item.flavor_name} flavor</span>}
                         <span>{item.option_name}</span>
                         <span>{formatPrice(item.line_subtotal)}</span>
                         <div
@@ -469,7 +523,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                         onClick={() =>
                           runCartAction(
                             item,
-                            () => removeCartItem(item.option_id),
+                            () => removeCartItem(item.cart_item_id),
                             "remove",
                           )
                         }

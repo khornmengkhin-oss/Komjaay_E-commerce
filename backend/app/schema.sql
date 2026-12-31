@@ -87,13 +87,24 @@ CREATE TABLE IF NOT EXISTS cart_items (
     id INTEGER PRIMARY KEY,
     cart_id INTEGER NOT NULL,
     option_id INTEGER NOT NULL,
+    flavor_id INTEGER,
+    flavor_name TEXT,
+    flavor_image_url TEXT,
     quantity INTEGER NOT NULL
         CHECK (quantity > 0),
-    UNIQUE (cart_id, option_id),
     FOREIGN KEY (cart_id) REFERENCES carts(id)
         ON DELETE CASCADE,
     FOREIGN KEY (option_id) REFERENCES product_options(id)
         ON DELETE RESTRICT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cart_items_cart_option_flavor
+ON cart_items(
+    cart_id,
+    option_id,
+    COALESCE(flavor_id, 0),
+    COALESCE(flavor_name, ''),
+    COALESCE(flavor_image_url, '')
 );
 
 CREATE TABLE IF NOT EXISTS delivery_areas (
@@ -168,6 +179,9 @@ CREATE TABLE IF NOT EXISTS order_items (
     product_name TEXT NOT NULL,
     option_id INTEGER NOT NULL,
     option_name TEXT NOT NULL,
+    flavor_id INTEGER,
+    flavor_name TEXT,
+    flavor_image_url TEXT,
     package_size INTEGER NOT NULL
         CHECK (package_size > 0),
     unit_price INTEGER NOT NULL
@@ -176,11 +190,19 @@ CREATE TABLE IF NOT EXISTS order_items (
         CHECK (quantity > 0),
     line_subtotal INTEGER NOT NULL
         CHECK (line_subtotal >= 0),
-    UNIQUE (order_id, option_id),
     FOREIGN KEY (order_id) REFERENCES orders(id)
         ON DELETE CASCADE,
     FOREIGN KEY (product_id) REFERENCES products(id)
         ON DELETE RESTRICT,
     FOREIGN KEY (option_id) REFERENCES product_options(id)
         ON DELETE RESTRICT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_order_items_order_option_flavor
+ON order_items(
+    order_id,
+    option_id,
+    COALESCE(flavor_id, 0),
+    COALESCE(flavor_name, ''),
+    COALESCE(flavor_image_url, '')
 );

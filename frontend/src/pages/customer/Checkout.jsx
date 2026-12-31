@@ -426,11 +426,17 @@ export default function Checkout({ isAuthenticated, userId }) {
               {quoteMatchesForm && quote ? (
                 <div className="checkout-quote">
                   <div className="checkout-quote__items">
-                    {quote.items.map((item) => (
-                      <div className="checkout-quote__item" key={item.option_id}>
+                    {quote.items.map((item, index) => (
+                      <div
+                        className="checkout-quote__item"
+                        key={`${item.option_id}-${item.flavor_id ?? "default"}-${index}`}
+                      >
                         <div>
                           <strong>{item.product_name}</strong>
-                          <span>{item.option_name} · {item.quantity} {item.quantity === 1 ? "package" : "packages"}</span>
+                          <span>
+                            {item.flavor_name ? `${item.flavor_name} · ` : ""}
+                            {item.option_name} · {item.quantity} {item.quantity === 1 ? "package" : "packages"}
+                          </span>
                         </div>
                         <strong>{formatPrice(item.line_subtotal)}</strong>
                       </div>
