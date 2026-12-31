@@ -2239,6 +2239,14 @@ h3 {
   margin-bottom: 16px;
 }
 
+.admin-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
 .admin-panel__heading h2 {
   margin: 0;
   font-size: 1.32rem;
@@ -3590,6 +3598,159 @@ h3 {
 .shopping-empty-options {
   margin: 16px 0 10px;
   color: var(--muted);
+}
+
+.shopping-flavors {
+  padding: 18px 22px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.shopping-flavors-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.shopping-flavors-heading .eyebrow {
+  margin-bottom: 3px;
+}
+
+.shopping-flavors-heading h2 {
+  margin: 0;
+  font-size: 1.28rem;
+}
+
+.shopping-flavors-heading > span {
+  padding-bottom: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.shopping-flavor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.shopping-flavor-card,
+.shopping-flavor-placeholder {
+  min-width: 0;
+  min-height: 78px;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.shopping-flavor-card {
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 140ms ease, background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.shopping-flavor-card:hover {
+  transform: translateY(-1px);
+  border-color: #d9a4aa;
+  background: #fffafa;
+}
+
+.shopping-flavor-card:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.shopping-flavor-card--selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.shopping-flavor-image {
+  width: 48px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(151, 18, 31, 0.1);
+  border-radius: 7px;
+  background: var(--surface-soft);
+}
+
+.shopping-flavor-image img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.shopping-flavor-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.shopping-flavor-copy strong,
+.shopping-flavor-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shopping-flavor-copy strong {
+  font-size: 0.88rem;
+}
+
+.shopping-flavor-copy small {
+  color: var(--muted);
+  font-size: 0.71rem;
+}
+
+.shopping-flavor-current {
+  color: var(--brand);
+  font-size: 0.68rem;
+  font-weight: 720;
+  white-space: nowrap;
+}
+
+.shopping-flavor-placeholder {
+  grid-template-columns: 34px minmax(0, 1fr);
+  border-style: dashed;
+  background: var(--surface-soft);
+}
+
+.shopping-flavor-placeholder > span {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f8e8ea;
+  color: var(--brand);
+  font-size: 1.1rem;
+}
+
+.shopping-flavor-placeholder > strong,
+.shopping-flavor-placeholder > small {
+  grid-column: 2;
+}
+
+.shopping-flavor-placeholder > strong {
+  align-self: end;
+  font-size: 0.8rem;
+}
+
+.shopping-flavor-placeholder > small {
+  align-self: start;
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.3;
 }
 
 .shopping-cart {

@@ -33,6 +33,8 @@ function createPackageDraft() {
 function createProductDraft(categoryId = "") {
   return {
     name: "",
+    family_name: "",
+    flavor_name: "",
     description: "",
     image_url: null,
     image_position_x: 50,
@@ -137,6 +139,8 @@ export default function CatalogAdminPage() {
       const matchesSearch =
         !query ||
         product.name.toLowerCase().includes(query) ||
+        product.family_name?.toLowerCase().includes(query) ||
+        product.flavor_name?.toLowerCase().includes(query) ||
         product.category.toLowerCase().includes(query) ||
         product.options.some((option) =>
           option.name.toLowerCase().includes(query),
@@ -180,6 +184,36 @@ export default function CatalogAdminPage() {
     setFormError("");
     setNotice("");
     setCatalogNotice("");
+    setIsAddingCategory(false);
+    setNewCategoryName("");
+    setCategoryCreateError("");
+  }
+
+  function startNewFlavor() {
+    const familyName = draft?.family_name?.trim();
+    if (!familyName) return;
+
+    const packageDrafts = draft.options
+      .filter((option) => option.is_active)
+      .map((option) => ({
+        ...createPackageDraft(),
+        name: option.name,
+        package_size: option.package_size,
+        price: option.price,
+      }));
+
+    setEditingId(null);
+    setDraft({
+      ...createProductDraft(draft.category_id),
+      family_name: familyName,
+      description: draft.description,
+      options: packageDrafts.length > 0 ? packageDrafts : [createPackageDraft()],
+    });
+    setSelectedImage(null);
+    setProductsToRemove([]);
+    setRemoveError("");
+    setFormError("");
+    setNotice("");
     setIsAddingCategory(false);
     setNewCategoryName("");
     setCategoryCreateError("");
@@ -462,6 +496,8 @@ export default function CatalogAdminPage() {
 
     const product = {
       name: draft.name.trim(),
+      family_name: draft.family_name.trim(),
+      flavor_name: draft.flavor_name.trim(),
       description: draft.description.trim(),
       category_id: Number(draft.category_id),
       stock_units: Number(draft.stock_units),
@@ -871,6 +907,11 @@ export default function CatalogAdminPage() {
                                 <div>
                                   <strong>{product.name}</strong>
                                   <span>{product.category}</span>
+                                  {product.flavor_name && (
+                                    <span>
+                                      {product.family_name} · {product.flavor_name}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -997,14 +1038,29 @@ export default function CatalogAdminPage() {
               </h2>
             </div>
             {editingId && (
-              <button
-                className="admin-editor-new-button"
-                type="button"
-                onClick={startNewProduct}
-                disabled={isRemovingProduct || isCreatingCategory}
-              >
-                <span aria-hidden="true">＋</span> New
-              </button>
+              <div className="admin-editor-actions">
+                {catalog.products.find((item) => item.id === editingId)
+                  ?.family_name && (
+                    <button
+                      className="admin-editor-new-button"
+                      type="button"
+                      onClick={startNewFlavor}
+                      disabled={
+                        isRemovingProduct || isCreatingCategory || isSaving
+                      }
+                    >
+                      <span aria-hidden="true">＋</span> Add flavor
+                    </button>
+                  )}
+                <button
+                  className="admin-editor-new-button"
+                  type="button"
+                  onClick={startNewProduct}
+                  disabled={isRemovingProduct || isCreatingCategory || isSaving}
+                >
+                  <span aria-hidden="true">＋</span> New
+                </button>
+              </div>
             )}
           </div>
 
@@ -1036,6 +1092,36 @@ export default function CatalogAdminPage() {
                     maxLength={120}
                     required
                   />
+                </label>
+                <label className="admin-form-field">
+                  <span>Flavor family <small>Optional</small></span>
+                  <input
+                    type="text"
+                    value={draft.family_name ?? ""}
+                    onChange={(event) =>
+                      updateField("family_name", event.target.value)
+                    }
+                    placeholder="e.g. Jinro"
+                    maxLength={120}
+                  />
+                  <small className="admin-field-help">
+                    Products in the same family appear together.
+                  </small>
+                </label>
+                <label className="admin-form-field">
+                  <span>Flavor <small>Optional</small></span>
+                  <input
+                    type="text"
+                    value={draft.flavor_name ?? ""}
+                    onChange={(event) =>
+                      updateField("flavor_name", event.target.value)
+                    }
+                    placeholder="e.g. Original, Apple, Peach"
+                    maxLength={80}
+                  />
+                  <small className="admin-field-help">
+                    Give each flavor its own product image and stock.
+                  </small>
                 </label>
                 <div className="admin-form-field admin-category-field">
                   <label

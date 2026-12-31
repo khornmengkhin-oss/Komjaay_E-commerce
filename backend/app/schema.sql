@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY,
     category_id INTEGER NOT NULL,
     name TEXT NOT NULL,
+    family_name TEXT,
+    flavor_name TEXT,
     description TEXT NOT NULL DEFAULT '',
     image_url TEXT,
     image_position_x INTEGER NOT NULL DEFAULT 50
@@ -32,6 +34,7 @@ CREATE TABLE IF NOT EXISTS products (
         CHECK (stock_units >= 0),
     is_active INTEGER NOT NULL DEFAULT 1
         CHECK (is_active IN (0, 1)),
+    CHECK (flavor_name IS NULL OR family_name IS NOT NULL),
     FOREIGN KEY (category_id) REFERENCES categories(id)
 );
 
@@ -52,6 +55,10 @@ CREATE TABLE IF NOT EXISTS product_options (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_products_category_name
 ON products(category_id, name);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_family_flavor
+ON products(family_name COLLATE NOCASE, flavor_name COLLATE NOCASE)
+WHERE family_name IS NOT NULL AND flavor_name IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS carts (
     id INTEGER PRIMARY KEY,

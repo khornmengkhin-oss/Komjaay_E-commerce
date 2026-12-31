@@ -15,6 +15,7 @@ def get_db():
         g.db.execute("PRAGMA foreign_keys = ON")
         _ensure_product_image_column(g.db)
         _ensure_product_image_position_columns(g.db)
+        _ensure_product_flavor_columns(g.db)
         _ensure_order_cancellation_column(g.db)
         _ensure_business_applications_table(g.db)
 
@@ -73,6 +74,36 @@ def _ensure_product_image_position_columns(connection):
                 f"ALTER TABLE products ADD COLUMN {column_name} {column_definition}"
             )
 
+    connection.commit()
+
+
+def _ensure_product_flavor_columns(connection):
+    """Add optional family and flavor labels to earlier product tables."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(products)").fetchall()
+    }
+    if "family_name" not in columns:
+        connection.execute("ALTER TABLE products ADD COLUMN family_name TEXT")
+    if "flavor_name" not in columns:
+        connection.execute(
+            "ALTER TABLE products ADD COLUMN flavor_name TEXT "
+            "CHECK (flavor_name IS NULL OR family_name IS NOT NULL)"
+        )
+
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_products_family_flavor
+        ON products(family_name COLLATE NOCASE, flavor_name COLLATE NOCASE)
+        WHERE family_name IS NOT NULL AND flavor_name IS NOT NULL
+        """
+    )
     connection.commit()
 
 

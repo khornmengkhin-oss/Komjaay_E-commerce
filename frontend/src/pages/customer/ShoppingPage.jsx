@@ -7,6 +7,7 @@ import {
   updateCartItemQuantity,
 } from "../../api/client.js";
 import { formatPrice, getProductImageSource } from "../../utils/productPresentation.js";
+import { getProductImageFramingStyle } from "../../utils/productImageFraming.js";
 
 export default function ShoppingPage({ isAuthenticated, productId }) {
   const [products, setProducts] = useState([]);
@@ -193,6 +194,14 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
 
   const cartItems = cart?.items ?? [];
   const isCartUpdating = pendingOptionId !== null;
+  const flavorFamily = product.family_name?.trim() ?? "";
+  const familyProducts = flavorFamily
+    ? products.filter(
+        (item) =>
+          item.family_name?.trim().toLocaleLowerCase() ===
+          flavorFamily.toLocaleLowerCase(),
+      )
+    : [];
 
   return (
     <main className="shopping-page">
@@ -245,6 +254,70 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                 </span>
               </div>
             </div>
+
+            {flavorFamily && (
+              <section
+                className="shopping-flavors"
+                aria-labelledby="shopping-flavors-title"
+              >
+                <div className="shopping-flavors-heading">
+                  <div>
+                    <p className="eyebrow">Find your favorite</p>
+                    <h2 id="shopping-flavors-title">
+                      Choose a {flavorFamily} flavor
+                    </h2>
+                  </div>
+                  <span>
+                    {familyProducts.length} option
+                    {familyProducts.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="shopping-flavor-list">
+                  {familyProducts.map((flavor) => (
+                    <a
+                      className={
+                        Number(flavor.id) === Number(product.id)
+                          ? "shopping-flavor-card shopping-flavor-card--selected"
+                          : "shopping-flavor-card"
+                      }
+                      href={`/products/${flavor.id}`}
+                      key={flavor.id}
+                      aria-current={
+                        Number(flavor.id) === Number(product.id) ? "page" : undefined
+                      }
+                    >
+                      <span className="shopping-flavor-image">
+                        <img
+                          src={getProductImageSource(flavor)}
+                          alt=""
+                          width="52"
+                          height="64"
+                          loading="lazy"
+                          style={getProductImageFramingStyle(flavor)}
+                        />
+                      </span>
+                      <span className="shopping-flavor-copy">
+                        <strong>{flavor.flavor_name || flavor.name}</strong>
+                        <small>{flavor.name}</small>
+                        {flavor.options[0] && (
+                          <small>{formatPrice(flavor.options[0].price)}</small>
+                        )}
+                      </span>
+                      {Number(flavor.id) === Number(product.id) && (
+                        <span className="shopping-flavor-current">Viewing</span>
+                      )}
+                    </a>
+                  ))}
+                  {familyProducts.length === 1 && (
+                    <div className="shopping-flavor-placeholder">
+                      <span aria-hidden="true">＋</span>
+                      <strong>More flavors coming</strong>
+                      <small>New flavors from this family will show up here.</small>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
 
             <section className="shopping-options" aria-labelledby="shopping-options-title">
               <div className="shopping-options-heading">

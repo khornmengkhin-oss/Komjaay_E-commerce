@@ -32,6 +32,8 @@ def _validate_product(data):
         return None, "Send a JSON object containing the product details."
 
     name = data.get("name")
+    family_name = data.get("family_name", "")
+    flavor_name = data.get("flavor_name", "")
     description = data.get("description", "")
     category_id = data.get("category_id")
     stock_units = data.get("stock_units")
@@ -43,6 +45,10 @@ def _validate_product(data):
 
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
         return None, "Product name is required and must be 120 characters or fewer."
+    if not isinstance(family_name, str) or len(family_name.strip()) > 120:
+        return None, "Flavor family must be 120 characters or fewer."
+    if not isinstance(flavor_name, str) or len(flavor_name.strip()) > 80:
+        return None, "Flavor name must be 80 characters or fewer."
     if not isinstance(description, str) or len(description) > 2000:
         return None, "Description must be 2,000 characters or fewer."
     if not _valid_integer(category_id, minimum=1):
@@ -51,6 +57,10 @@ def _validate_product(data):
         return None, "Stock must be a whole number of 0 or more."
     if not isinstance(is_active, bool):
         return None, "Product active status is required."
+    normalized_family_name = family_name.strip() or None
+    normalized_flavor_name = flavor_name.strip() or None
+    if normalized_flavor_name and not normalized_family_name:
+        return None, "Add a flavor family before naming this flavor."
     if type(image_position_x) is not int or not 0 <= image_position_x <= 100:
         return None, "Image horizontal position must be between 0 and 100."
     if type(image_position_y) is not int or not 0 <= image_position_y <= 100:
@@ -109,6 +119,8 @@ def _validate_product(data):
 
     return {
         "name": name.strip(),
+        "family_name": normalized_family_name,
+        "flavor_name": normalized_flavor_name,
         "description": description.strip(),
         "category_id": category_id,
         "stock_units": stock_units,
@@ -240,13 +252,16 @@ def _save_product(product_id, data, uploaded_image=None):
             cursor = db.execute(
                 """
                 INSERT INTO products
-                    (category_id, name, description, image_url, image_position_x,
-                     image_position_y, image_zoom, stock_units, is_active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (category_id, name, family_name, flavor_name, description,
+                     image_url, image_position_x, image_position_y, image_zoom,
+                     stock_units, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     normalized["category_id"],
                     normalized["name"],
+                    normalized["family_name"],
+                    normalized["flavor_name"],
                     normalized["description"],
                     image_url,
                     normalized["image_position_x"],
@@ -262,14 +277,17 @@ def _save_product(product_id, data, uploaded_image=None):
             db.execute(
                 """
                 UPDATE products
-                SET category_id = ?, name = ?, description = ?, image_url = ?,
-                    image_position_x = ?, image_position_y = ?, image_zoom = ?,
+                SET category_id = ?, name = ?, family_name = ?, flavor_name = ?,
+                    description = ?, image_url = ?, image_position_x = ?,
+                    image_position_y = ?, image_zoom = ?,
                     stock_units = ?, is_active = ?
                 WHERE id = ?
                 """,
                 (
                     normalized["category_id"],
                     normalized["name"],
+                    normalized["family_name"],
+                    normalized["flavor_name"],
                     normalized["description"],
                     image_url,
                     normalized["image_position_x"],
@@ -320,6 +338,10 @@ def _save_product(product_id, data, uploaded_image=None):
     except sqlite3.IntegrityError as exception:
         db.rollback()
         _remove_uploaded_image(new_image_path)
+        if "idx_products_family_flavor" in str(exception):
+            return {
+                "error": "That flavor name already exists in this flavor family."
+            }, 409
         if "products.category_id" in str(exception) and "products.name" in str(exception):
             return {"error": "A product with that name already exists in this category."}, 409
         return {"error": "A package with that name already exists for this product."}, 409
@@ -346,6 +368,8 @@ def list_products():
         SELECT
             p.id AS product_id,
             p.name AS product_name,
+            p.family_name,
+            p.flavor_name,
             p.description,
             p.image_url,
             p.image_position_x,
@@ -376,6 +400,8 @@ def list_products():
             products[product_id] = {
                 "id": product_id,
                 "name": row["product_name"],
+                "family_name": row["family_name"],
+                "flavor_name": row["flavor_name"],
                 "description": row["description"],
                 "image_url": row["image_url"],
                 "image_position_x": row["image_position_x"],
@@ -414,6 +440,8 @@ def list_admin_products():
             p.id AS product_id,
             p.category_id,
             p.name AS product_name,
+            p.family_name,
+            p.flavor_name,
             p.description,
             p.image_url,
             p.image_position_x,
@@ -443,6 +471,8 @@ def list_admin_products():
                 "category_id": row["category_id"],
                 "category": row["category_name"],
                 "name": row["product_name"],
+                "family_name": row["family_name"],
+                "flavor_name": row["flavor_name"],
                 "description": row["description"],
                 "image_url": row["image_url"],
                 "image_position_x": row["image_position_x"],
