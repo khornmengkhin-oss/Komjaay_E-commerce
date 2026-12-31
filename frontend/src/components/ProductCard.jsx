@@ -4,6 +4,7 @@ import {
   getProductUnitPrice,
   shortenDescription,
 } from "../utils/productPresentation.js";
+import { getProductImageFramingStyle } from "../utils/productImageFraming.js";
 
 export default function ProductCard({ product }) {
   const unitPrice = getProductUnitPrice(product.options);
@@ -23,6 +24,7 @@ export default function ProductCard({ product }) {
           height="768"
           loading="lazy"
           decoding="async"
+          style={getProductImageFramingStyle(product)}
         />
       </div>
 

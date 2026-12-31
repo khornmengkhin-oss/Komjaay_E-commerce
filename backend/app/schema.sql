@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS products (
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     image_url TEXT,
+    image_position_x INTEGER NOT NULL DEFAULT 50
+        CHECK (image_position_x BETWEEN 0 AND 100),
+    image_position_y INTEGER NOT NULL DEFAULT 50
+        CHECK (image_position_y BETWEEN 0 AND 100),
+    image_zoom INTEGER NOT NULL DEFAULT 100
+        CHECK (image_zoom BETWEEN 100 AND 200),
     stock_units INTEGER NOT NULL DEFAULT 0
         CHECK (stock_units >= 0),
     is_active INTEGER NOT NULL DEFAULT 1

@@ -14,6 +14,7 @@ def get_db():
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
         _ensure_product_image_column(g.db)
+        _ensure_product_image_position_columns(g.db)
         _ensure_order_cancellation_column(g.db)
         _ensure_business_applications_table(g.db)
 
@@ -36,6 +37,42 @@ def _ensure_product_image_column(connection):
         return
 
     connection.execute("ALTER TABLE products ADD COLUMN image_url TEXT")
+    connection.commit()
+
+
+def _ensure_product_image_position_columns(connection):
+    """Add saved product-card image framing to older product tables."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(products)").fetchall()
+    }
+    new_columns = {
+        "image_position_x": (
+            "INTEGER NOT NULL DEFAULT 50 "
+            "CHECK (image_position_x BETWEEN 0 AND 100)"
+        ),
+        "image_position_y": (
+            "INTEGER NOT NULL DEFAULT 50 "
+            "CHECK (image_position_y BETWEEN 0 AND 100)"
+        ),
+        "image_zoom": (
+            "INTEGER NOT NULL DEFAULT 100 "
+            "CHECK (image_zoom BETWEEN 100 AND 200)"
+        ),
+    }
+
+    for column_name, column_definition in new_columns.items():
+        if column_name not in columns:
+            connection.execute(
+                f"ALTER TABLE products ADD COLUMN {column_name} {column_definition}"
+            )
+
     connection.commit()
 
 

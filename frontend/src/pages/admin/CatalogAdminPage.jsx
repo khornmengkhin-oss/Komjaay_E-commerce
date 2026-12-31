@@ -8,6 +8,7 @@ import {
   updateProduct,
 } from "../../api/client.js";
 import { getProductImageSource } from "../../utils/productPresentation.js";
+import { getProductImageFramingStyle } from "../../utils/productImageFraming.js";
 import "./catalog-admin.css";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
@@ -34,6 +35,9 @@ function createProductDraft(categoryId = "") {
     name: "",
     description: "",
     image_url: null,
+    image_position_x: 50,
+    image_position_y: 50,
+    image_zoom: 100,
     category_id: categoryId,
     stock_units: 0,
     is_active: true,
@@ -75,6 +79,7 @@ export default function CatalogAdminPage() {
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [categoryCreateError, setCategoryCreateError] = useState("");
   const selectVisibleRef = useRef(null);
+  const imageDragRef = useRef(null);
 
   useEffect(() => {
     if (!selectedImage) {
@@ -341,6 +346,80 @@ export default function CatalogAdminPage() {
     }
 
     setSelectedImage(image);
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            image_position_x: 50,
+            image_position_y: 50,
+            image_zoom: 100,
+          }
+        : current,
+    );
+    setFormError("");
+    setNotice("");
+  }
+
+  function updateImagePosition(field, value) {
+    updateField(field, Number(value));
+  }
+
+  function startImageDrag(event) {
+    if (!selectedImagePreview && !draft.image_url) return;
+    if (event.button !== 0) return;
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    imageDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      positionX: Number(draft.image_position_x) || 50,
+      positionY: Number(draft.image_position_y) || 50,
+      width: bounds.width,
+      height: bounds.height,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveImageWithPointer(event) {
+    const drag = imageDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 3) return;
+    drag.moved = true;
+
+    setDraft((current) => ({
+      ...current,
+      image_position_x: Math.max(
+        0,
+        Math.min(100, Math.round(drag.positionX - (deltaX / drag.width) * 100)),
+      ),
+      image_position_y: Math.max(
+        0,
+        Math.min(100, Math.round(drag.positionY - (deltaY / drag.height) * 100)),
+      ),
+      image_zoom: Math.max(125, Number(current.image_zoom) || 100),
+    }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function finishImageDrag(event) {
+    if (imageDragRef.current?.pointerId === event.pointerId) {
+      imageDragRef.current = null;
+    }
+  }
+
+  function resetImagePosition() {
+    setDraft((current) => ({
+      ...current,
+      image_position_x: 50,
+      image_position_y: 50,
+      image_zoom: 100,
+    }));
     setFormError("");
     setNotice("");
   }
@@ -388,6 +467,9 @@ export default function CatalogAdminPage() {
       category_id: Number(draft.category_id),
       stock_units: Number(draft.stock_units),
       is_active: draft.is_active,
+      image_position_x: Number(draft.image_position_x),
+      image_position_y: Number(draft.image_position_y),
+      image_zoom: Number(draft.image_zoom),
       options: draft.options.map(
         ({ id, name, package_size, price, is_active }) => ({
           id,
@@ -773,6 +855,7 @@ export default function CatalogAdminPage() {
                                     alt=""
                                     width="40"
                                     height="40"
+                                    style={getProductImageFramingStyle(product)}
                                   />
                                 ) : (
                                   <span
@@ -1090,7 +1173,25 @@ export default function CatalogAdminPage() {
                     Product image <small>Optional</small>
                   </span>
                   <div className="admin-image-upload">
-                    <div className="admin-image-upload__preview">
+                    <div
+                      className={
+                        selectedImagePreview || draft.image_url
+                          ? "admin-image-upload__preview admin-image-upload__preview--positionable"
+                          : "admin-image-upload__preview"
+                      }
+                      onPointerDown={startImageDrag}
+                      onPointerMove={moveImageWithPointer}
+                      onPointerUp={finishImageDrag}
+                      onPointerCancel={finishImageDrag}
+                      role={
+                        selectedImagePreview || draft.image_url ? "img" : undefined
+                      }
+                      aria-label={
+                        selectedImagePreview || draft.image_url
+                          ? "Product card image preview. Drag to move the photo."
+                          : undefined
+                      }
+                    >
                       {selectedImagePreview || draft.image_url ? (
                         <img
                           src={
@@ -1098,6 +1199,11 @@ export default function CatalogAdminPage() {
                             getProductImageSource(draft)
                           }
                           alt={`Preview of ${draft.name || "new product"}`}
+                          draggable="false"
+                          style={getProductImageFramingStyle({
+                            ...draft,
+                            image_url: selectedImagePreview || draft.image_url,
+                          })}
                         />
                       ) : (
                         <span aria-hidden="true">＋</span>
@@ -1111,7 +1217,12 @@ export default function CatalogAdminPage() {
                             ? "Product image saved"
                             : "Add a photo to this product card"}
                       </strong>
-                      <p>PNG, JPG, or WEBP · up to 5 MB</p>
+                      <p>
+                        PNG, JPG, or WEBP · up to 5 MB
+                        {selectedImagePreview || draft.image_url
+                          ? " · drag the preview to reposition"
+                          : ""}
+                      </p>
                       <label className="admin-image-upload__button">
                         <input
                           type="file"
@@ -1132,6 +1243,80 @@ export default function CatalogAdminPage() {
                       </label>
                     </div>
                   </div>
+                  {(selectedImagePreview || draft.image_url) && (
+                    <div className="admin-image-framing">
+                      <div className="admin-image-framing__heading">
+                        <div>
+                          <strong>Adjust the card image</strong>
+                          <p>Drag the preview or fine-tune its framing.</p>
+                        </div>
+                        <button
+                          className="admin-image-framing__reset"
+                          type="button"
+                          onClick={resetImagePosition}
+                          disabled={isSaving}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                      <div className="admin-image-framing__controls">
+                        <label>
+                          <span>
+                            Horizontal <output>{draft.image_position_x ?? 50}%</output>
+                          </span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={draft.image_position_x ?? 50}
+                            onChange={(event) =>
+                              updateImagePosition(
+                                "image_position_x",
+                                event.target.value,
+                              )
+                            }
+                            disabled={isSaving}
+                          />
+                        </label>
+                        <label>
+                          <span>
+                            Vertical <output>{draft.image_position_y ?? 50}%</output>
+                          </span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={draft.image_position_y ?? 50}
+                            onChange={(event) =>
+                              updateImagePosition(
+                                "image_position_y",
+                                event.target.value,
+                              )
+                            }
+                            disabled={isSaving}
+                          />
+                        </label>
+                        <label>
+                          <span>
+                            Zoom <output>{draft.image_zoom ?? 100}%</output>
+                          </span>
+                          <input
+                            type="range"
+                            min="100"
+                            max="200"
+                            step="5"
+                            value={draft.image_zoom ?? 100}
+                            onChange={(event) =>
+                              updateImagePosition("image_zoom", event.target.value)
+                            }
+                            disabled={isSaving}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

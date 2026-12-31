@@ -36,6 +36,9 @@ def _validate_product(data):
     category_id = data.get("category_id")
     stock_units = data.get("stock_units")
     is_active = data.get("is_active")
+    image_position_x = data.get("image_position_x", 50)
+    image_position_y = data.get("image_position_y", 50)
+    image_zoom = data.get("image_zoom", 100)
     options = data.get("options")
 
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
@@ -48,6 +51,12 @@ def _validate_product(data):
         return None, "Stock must be a whole number of 0 or more."
     if not isinstance(is_active, bool):
         return None, "Product active status is required."
+    if type(image_position_x) is not int or not 0 <= image_position_x <= 100:
+        return None, "Image horizontal position must be between 0 and 100."
+    if type(image_position_y) is not int or not 0 <= image_position_y <= 100:
+        return None, "Image vertical position must be between 0 and 100."
+    if type(image_zoom) is not int or not 100 <= image_zoom <= 200:
+        return None, "Image zoom must be between 100 and 200."
     if not isinstance(options, list) or not options:
         return None, "Add at least one package option before saving."
 
@@ -104,6 +113,9 @@ def _validate_product(data):
         "category_id": category_id,
         "stock_units": stock_units,
         "is_active": is_active,
+        "image_position_x": image_position_x,
+        "image_position_y": image_position_y,
+        "image_zoom": image_zoom,
         "options": normalized_options,
     }, None
 
@@ -228,14 +240,18 @@ def _save_product(product_id, data, uploaded_image=None):
             cursor = db.execute(
                 """
                 INSERT INTO products
-                    (category_id, name, description, image_url, stock_units, is_active)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (category_id, name, description, image_url, image_position_x,
+                     image_position_y, image_zoom, stock_units, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     normalized["category_id"],
                     normalized["name"],
                     normalized["description"],
                     image_url,
+                    normalized["image_position_x"],
+                    normalized["image_position_y"],
+                    normalized["image_zoom"],
                     normalized["stock_units"],
                     int(normalized["is_active"]),
                 ),
@@ -247,6 +263,7 @@ def _save_product(product_id, data, uploaded_image=None):
                 """
                 UPDATE products
                 SET category_id = ?, name = ?, description = ?, image_url = ?,
+                    image_position_x = ?, image_position_y = ?, image_zoom = ?,
                     stock_units = ?, is_active = ?
                 WHERE id = ?
                 """,
@@ -255,6 +272,9 @@ def _save_product(product_id, data, uploaded_image=None):
                     normalized["name"],
                     normalized["description"],
                     image_url,
+                    normalized["image_position_x"],
+                    normalized["image_position_y"],
+                    normalized["image_zoom"],
                     normalized["stock_units"],
                     int(normalized["is_active"]),
                     saved_product_id,
@@ -328,6 +348,9 @@ def list_products():
             p.name AS product_name,
             p.description,
             p.image_url,
+            p.image_position_x,
+            p.image_position_y,
+            p.image_zoom,
             p.stock_units,
             c.name AS category_name,
             o.id AS option_id,
@@ -355,6 +378,9 @@ def list_products():
                 "name": row["product_name"],
                 "description": row["description"],
                 "image_url": row["image_url"],
+                "image_position_x": row["image_position_x"],
+                "image_position_y": row["image_position_y"],
+                "image_zoom": row["image_zoom"],
                 "category": row["category_name"],
                 "options": [],
             }
@@ -390,6 +416,9 @@ def list_admin_products():
             p.name AS product_name,
             p.description,
             p.image_url,
+            p.image_position_x,
+            p.image_position_y,
+            p.image_zoom,
             p.stock_units,
             p.is_active AS product_is_active,
             c.name AS category_name,
@@ -416,6 +445,9 @@ def list_admin_products():
                 "name": row["product_name"],
                 "description": row["description"],
                 "image_url": row["image_url"],
+                "image_position_x": row["image_position_x"],
+                "image_position_y": row["image_position_y"],
+                "image_zoom": row["image_zoom"],
                 "stock_units": row["stock_units"],
                 "is_active": _bool(row["product_is_active"]),
                 "options": [],
