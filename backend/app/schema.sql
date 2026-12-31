@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS products (
     category_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    image_url TEXT,
     stock_units INTEGER NOT NULL DEFAULT 0
         CHECK (stock_units >= 0),
     is_active INTEGER NOT NULL DEFAULT 1
@@ -45,3 +46,112 @@ CREATE TABLE IF NOT EXISTS product_options (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_products_category_name
 ON products(category_id, name);
+
+CREATE TABLE IF NOT EXISTS carts (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS cart_items (
+    id INTEGER PRIMARY KEY,
+    cart_id INTEGER NOT NULL,
+    option_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL
+        CHECK (quantity > 0),
+    UNIQUE (cart_id, option_id),
+    FOREIGN KEY (cart_id) REFERENCES carts(id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (option_id) REFERENCES product_options(id)
+        ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS delivery_areas (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    fee INTEGER NOT NULL
+        CHECK (fee >= 0),
+    is_active INTEGER NOT NULL DEFAULT 1
+        CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY,
+    order_number TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL,
+    checkout_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending',
+    fulfillment_method TEXT NOT NULL
+        CHECK (fulfillment_method IN ('delivery', 'pickup')),
+    delivery_area_id INTEGER,
+    delivery_area_name TEXT,
+    delivery_address TEXT,
+    subtotal INTEGER NOT NULL
+        CHECK (subtotal >= 0),
+    delivery_fee INTEGER NOT NULL DEFAULT 0
+        CHECK (delivery_fee >= 0),
+    total INTEGER NOT NULL
+        CHECK (total >= 0),
+    cancellation_reason TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, checkout_key),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE RESTRICT,
+    FOREIGN KEY (delivery_area_id) REFERENCES delivery_areas(id)
+        ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_user_created
+ON orders(user_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS business_applications (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL,
+    company_name TEXT NOT NULL,
+    contact_person TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    business_address TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending'
+        CHECK (status IN ('Pending', 'Approved', 'Rejected')),
+    reviewed_by INTEGER,
+    reviewed_at TEXT,
+    review_note TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (customer_id) REFERENCES users(id)
+        ON DELETE RESTRICT,
+    FOREIGN KEY (reviewed_by) REFERENCES users(id)
+        ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_business_applications_customer_created
+ON business_applications(customer_id, created_at DESC, id DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_business_applications_one_pending_per_customer
+ON business_applications(customer_id)
+WHERE status = 'Pending';
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    product_name TEXT NOT NULL,
+    option_id INTEGER NOT NULL,
+    option_name TEXT NOT NULL,
+    package_size INTEGER NOT NULL
+        CHECK (package_size > 0),
+    unit_price INTEGER NOT NULL
+        CHECK (unit_price >= 0),
+    quantity INTEGER NOT NULL
+        CHECK (quantity > 0),
+    line_subtotal INTEGER NOT NULL
+        CHECK (line_subtotal >= 0),
+    UNIQUE (order_id, option_id),
+    FOREIGN KEY (order_id) REFERENCES orders(id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id)
+        ON DELETE RESTRICT,
+    FOREIGN KEY (option_id) REFERENCES product_options(id)
+        ON DELETE RESTRICT
+);

@@ -1,1 +1,160 @@
-"""Price totals, B2B discounts, and delivery fee calculations."""
+"""Checkout quote calculation using current cart, catalog, stock, and area data."""
+
+from ..db import get_db
+
+MAX_SQLITE_INTEGER = 2**63 - 1
+MAX_DELIVERY_ADDRESS_LENGTH = 500
+
+
+class QuoteError(ValueError):
+    """A checkout quote cannot be created from the supplied choice or cart."""
+
+    def __init__(self, message, status_code=400):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def calculate_checkout_quote(
+    user_id,
+    fulfillment_method,
+    delivery_area_id=None,
+    delivery_address=None,
+):
+    """Return a current quote for a customer's saved cart.
+
+    Stock is measured in each product's base units, so demand is summed across
+    all package options for a product before checking availability. Quoting
+    reads stock but does not reserve it; order creation must check stock again.
+    """
+    if fulfillment_method not in ("delivery", "pickup"):
+        raise QuoteError("fulfillment_method must be 'delivery' or 'pickup'.")
+
+    delivery_area = None
+    normalized_address = None
+    delivery_fee = 0
+    if fulfillment_method == "delivery":
+        if (
+            type(delivery_area_id) is not int
+            or not 1 <= delivery_area_id <= MAX_SQLITE_INTEGER
+        ):
+            raise QuoteError("Choose an active delivery_area_id.")
+        if not isinstance(delivery_address, str):
+            raise QuoteError("delivery_address is required for delivery.")
+        normalized_address = delivery_address.strip()
+        if not normalized_address:
+            raise QuoteError("delivery_address is required for delivery.")
+        if len(normalized_address) > MAX_DELIVERY_ADDRESS_LENGTH:
+            raise QuoteError(
+                f"delivery_address must be {MAX_DELIVERY_ADDRESS_LENGTH} characters or fewer."
+            )
+
+        delivery_area = get_db().execute(
+            "SELECT id, name, fee FROM delivery_areas "
+            "WHERE id = ? AND is_active = 1",
+            (delivery_area_id,),
+        ).fetchone()
+        if delivery_area is None:
+            raise QuoteError(
+                "The selected delivery area is not active or does not exist."
+            )
+        delivery_fee = delivery_area["fee"]
+
+    rows = get_db().execute(
+        """
+        SELECT
+            ci.option_id,
+            ci.quantity,
+            o.name AS option_name,
+            o.package_size,
+            o.price AS unit_price,
+            o.is_active AS option_is_active,
+            p.id AS product_id,
+            p.name AS product_name,
+            p.stock_units,
+            p.is_active AS product_is_active,
+            c.is_active AS category_is_active
+        FROM carts AS ca
+        JOIN cart_items AS ci ON ci.cart_id = ca.id
+        JOIN product_options AS o ON o.id = ci.option_id
+        JOIN products AS p ON p.id = o.product_id
+        JOIN categories AS c ON c.id = p.category_id
+        WHERE ca.user_id = ?
+        ORDER BY p.name COLLATE NOCASE, o.package_size, o.id
+        """,
+        (user_id,),
+    ).fetchall()
+
+    if not rows:
+        raise QuoteError("Your cart is empty.", 409)
+
+    items = []
+    product_demand = {}
+    subtotal = 0
+    for row in rows:
+        if not (
+            row["option_is_active"]
+            and row["product_is_active"]
+            and row["category_is_active"]
+        ):
+            raise QuoteError(
+                f"{row['product_name']} ({row['option_name']}) is no longer available. "
+                "Remove it from your cart before checkout.",
+                409,
+            )
+
+        units_required = row["package_size"] * row["quantity"]
+        demand = product_demand.setdefault(
+            row["product_id"],
+            {
+                "product_name": row["product_name"],
+                "units_required": 0,
+                "stock_units": row["stock_units"],
+            },
+        )
+        demand["units_required"] += units_required
+
+        line_subtotal = row["unit_price"] * row["quantity"]
+        subtotal += line_subtotal
+        if line_subtotal > MAX_SQLITE_INTEGER or subtotal > MAX_SQLITE_INTEGER:
+            raise QuoteError("The cart total is too large to quote.", 409)
+
+        items.append(
+            {
+                "option_id": row["option_id"],
+                "product_id": row["product_id"],
+                "product_name": row["product_name"],
+                "option_name": row["option_name"],
+                "package_size": row["package_size"],
+                "unit_price": row["unit_price"],
+                "quantity": row["quantity"],
+                "units_required": units_required,
+                "line_subtotal": line_subtotal,
+            }
+        )
+
+    for demand in product_demand.values():
+        if demand["units_required"] > demand["stock_units"]:
+            raise QuoteError(
+                f"Not enough stock for {demand['product_name']}: "
+                f"the cart needs {demand['units_required']} units, "
+                f"but only {demand['stock_units']} are available.",
+                409,
+            )
+
+    total = subtotal + delivery_fee
+    if total > MAX_SQLITE_INTEGER:
+        raise QuoteError("The cart total is too large to quote.", 409)
+
+    return {
+        "fulfillment_method": fulfillment_method,
+        "items": items,
+        "subtotal": subtotal,
+        "delivery_fee": delivery_fee,
+        "total": total,
+        "delivery_area": (
+            {"id": delivery_area["id"], "name": delivery_area["name"]}
+            if delivery_area is not None
+            else None
+        ),
+        "delivery_address": normalized_address,
+    }

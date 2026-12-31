@@ -45,7 +45,6 @@ export default function Register() {
   return (
     <AuthLayout>
       <div className="auth-card__heading">
-        <p className="auth-card__eyebrow">A good place to start</p>
         <h2 id="auth-form-title">
           {createdAccount ? "Your account is ready" : "Create your account"}
         </h2>

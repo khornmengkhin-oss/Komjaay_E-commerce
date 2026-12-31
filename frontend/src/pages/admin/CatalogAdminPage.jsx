@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  createProductCategory,
   createProduct,
   getAdminCatalog,
+  removeProduct,
+  removeProducts,
   updateProduct,
 } from "../../api/client.js";
+import { getProductImageSource } from "../../utils/productPresentation.js";
 import "./catalog-admin.css";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
@@ -29,6 +33,7 @@ function createProductDraft(categoryId = "") {
   return {
     name: "",
     description: "",
+    image_url: null,
     category_id: categoryId,
     stock_units: 0,
     is_active: true,
@@ -52,12 +57,35 @@ export default function CatalogAdminPage() {
   const [editingId, setEditingId] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("active");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImagePreview, setSelectedImagePreview] = useState("");
+  const [selectedProductIds, setSelectedProductIds] = useState(() => new Set());
+  const [productsToRemove, setProductsToRemove] = useState([]);
+  const [isRemovingProduct, setIsRemovingProduct] = useState(false);
+  const [removeError, setRemoveError] = useState("");
+  const [catalogNotice, setCatalogNotice] = useState("");
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
+  const [categoryCreateError, setCategoryCreateError] = useState("");
+  const selectVisibleRef = useRef(null);
+
+  useEffect(() => {
+    if (!selectedImage) {
+      setSelectedImagePreview("");
+      return undefined;
+    }
+
+    const previewUrl = URL.createObjectURL(selectedImage);
+    setSelectedImagePreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [selectedImage]);
 
   useEffect(() => {
     let ignoreResult = false;
@@ -91,6 +119,9 @@ export default function CatalogAdminPage() {
   const activeCount = catalog.products.filter(
     (product) => product.is_active,
   ).length;
+  const hasAnyActiveProducts = catalog.products.some(
+    (product) => product.is_active,
+  );
   const outOfStockCount = catalog.products.filter(
     (product) => product.is_active && product.stock_units === 0,
   ).length;
@@ -115,22 +146,201 @@ export default function CatalogAdminPage() {
     });
   }, [catalog.products, searchTerm, categoryFilter, statusFilter]);
 
+  const visibleActiveProductIds = filteredProducts
+    .filter((product) => product.is_active)
+    .map((product) => product.id);
+  const allVisibleProductsSelected =
+    visibleActiveProductIds.length > 0 &&
+    visibleActiveProductIds.every((id) => selectedProductIds.has(id));
+  const someVisibleProductsSelected = visibleActiveProductIds.some((id) =>
+    selectedProductIds.has(id),
+  );
+  const selectedActiveProducts = catalog.products.filter(
+    (product) => selectedProductIds.has(product.id) && product.is_active,
+  );
+
+  useEffect(() => {
+    if (selectVisibleRef.current) {
+      selectVisibleRef.current.indeterminate =
+        someVisibleProductsSelected && !allVisibleProductsSelected;
+    }
+  }, [someVisibleProductsSelected, allVisibleProductsSelected]);
+
   function startNewProduct() {
     setEditingId(null);
     setDraft(createProductDraft(catalog.categories[0]?.id ?? ""));
+    setSelectedImage(null);
+    setProductsToRemove([]);
+    setRemoveError("");
     setFormError("");
     setNotice("");
+    setCatalogNotice("");
+    setIsAddingCategory(false);
+    setNewCategoryName("");
+    setCategoryCreateError("");
   }
 
   function startEditing(product) {
     setEditingId(product.id);
     setDraft(toDraft(product));
+    setSelectedImage(null);
+    setProductsToRemove([]);
+    setRemoveError("");
     setFormError("");
     setNotice("");
+    setCatalogNotice("");
+    setIsAddingCategory(false);
+    setNewCategoryName("");
+    setCategoryCreateError("");
+  }
+
+  async function confirmProductRemoval() {
+    if (productsToRemove.length === 0 || isRemovingProduct) return;
+
+    const removedProducts = productsToRemove;
+    const removedProductIds = new Set(
+      removedProducts.map((product) => product.id),
+    );
+    setIsRemovingProduct(true);
+    setRemoveError("");
+
+    try {
+      if (removedProducts.length === 1) {
+        await removeProduct(removedProducts[0].id);
+      } else {
+        await removeProducts(removedProducts.map((product) => product.id));
+      }
+      setCatalog((current) => ({
+        ...current,
+        products: current.products.map((product) =>
+          removedProductIds.has(product.id)
+            ? { ...product, is_active: false }
+            : product,
+        ),
+      }));
+      setSelectedProductIds((current) =>
+        new Set([...current].filter((id) => !removedProductIds.has(id))),
+      );
+      setStatusFilter("active");
+      setProductsToRemove([]);
+      setCatalogNotice(
+        removedProducts.length === 1
+          ? `${removedProducts[0].name} was removed from the shop. Find it under Inactive to restore it later.`
+          : `${removedProducts.length} products were removed from the shop. Find them under Inactive to restore them later.`,
+      );
+      setNotice("");
+
+      if (removedProductIds.has(editingId)) {
+        setEditingId(null);
+        setDraft(createProductDraft(catalog.categories[0]?.id ?? ""));
+        setSelectedImage(null);
+      }
+    } catch (error) {
+      setRemoveError(
+        error instanceof Error
+          ? error.message
+          : "We could not remove this product. Please try again.",
+      );
+    } finally {
+      setIsRemovingProduct(false);
+    }
+  }
+
+  function toggleProductSelection(productId, isSelected) {
+    setSelectedProductIds((current) => {
+      const next = new Set(current);
+      if (isSelected) next.add(productId);
+      else next.delete(productId);
+      return next;
+    });
+    setProductsToRemove([]);
+    setRemoveError("");
+  }
+
+  function toggleVisibleProductSelection(isSelected) {
+    setSelectedProductIds((current) => {
+      const next = new Set(current);
+      for (const productId of visibleActiveProductIds) {
+        if (isSelected) next.add(productId);
+        else next.delete(productId);
+      }
+      return next;
+    });
+    setProductsToRemove([]);
+    setRemoveError("");
+  }
+
+  function requestProductRemoval(products) {
+    if (products.length === 0) return;
+    setProductsToRemove(products);
+    setRemoveError("");
+    setCatalogNotice("");
+  }
+
+  async function handleCreateCategory() {
+    const categoryName = newCategoryName.trim();
+    if (!categoryName) {
+      setCategoryCreateError("Enter a category name.");
+      return;
+    }
+    if (categoryName.length > 80) {
+      setCategoryCreateError("Category names must be 80 characters or fewer.");
+      return;
+    }
+
+    setIsCreatingCategory(true);
+    setCategoryCreateError("");
+    try {
+      const result = await createProductCategory(categoryName);
+      setCatalog((current) => ({
+        ...current,
+        categories: [...current.categories, result.category].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+      }));
+      setDraft((current) =>
+        current ? { ...current, category_id: result.category.id } : current,
+      );
+      setIsAddingCategory(false);
+      setNewCategoryName("");
+      setFormError("");
+      setNotice("");
+      setCatalogNotice("");
+    } catch (error) {
+      setCategoryCreateError(
+        error instanceof Error
+          ? error.message
+          : "We could not create this category. Please try again.",
+      );
+    } finally {
+      setIsCreatingCategory(false);
+    }
   }
 
   function updateField(field, value) {
     setDraft((current) => ({ ...current, [field]: value }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function handleImageSelection(event) {
+    const image = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!image) return;
+
+    const supportedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!supportedTypes.includes(image.type)) {
+      setSelectedImage(null);
+      setFormError("Choose a PNG, JPG, or WEBP image.");
+      return;
+    }
+    if (image.size > 5 * 1024 * 1024) {
+      setSelectedImage(null);
+      setFormError("Images must be 5 MB or smaller.");
+      return;
+    }
+
+    setSelectedImage(image);
     setFormError("");
     setNotice("");
   }
@@ -192,8 +402,12 @@ export default function CatalogAdminPage() {
     setIsSaving(true);
     try {
       const result = editingId
-        ? await updateProduct(editingId, product)
-        : await createProduct(product);
+        ? await updateProduct(editingId, product, selectedImage)
+        : await createProduct(product, selectedImage);
+      setSelectedImage(null);
+      setDraft((current) =>
+        current ? { ...current, image_url: result.image_url ?? null } : current,
+      );
       let latestCatalog;
       try {
         latestCatalog = await getAdminCatalog();
@@ -208,6 +422,15 @@ export default function CatalogAdminPage() {
       );
 
       setCatalog(latestCatalog);
+      setSelectedProductIds((current) =>
+        new Set(
+          [...current].filter((id) =>
+            latestCatalog.products.some(
+              (item) => item.id === id && item.is_active,
+            ),
+          ),
+        ),
+      );
       if (savedProduct) {
         setEditingId(savedProduct.id);
         setDraft(toDraft(savedProduct));
@@ -232,20 +455,22 @@ export default function CatalogAdminPage() {
     <main className="catalog-page admin-catalog-page">
       <section className="admin-hero" aria-labelledby="admin-catalog-title">
         <div className="admin-hero__copy">
-          <p className="eyebrow">
-            <span className="eyebrow__dash" aria-hidden="true" />
-            Shop administration
-          </p>
-          <h1 id="admin-catalog-title">Catalog, in good order.</h1>
+          <h1 id="admin-catalog-title">Products and pricing</h1>
           <p>
-            Keep drinks, package prices, and shelf stock up to date for your
-            customers.
+            Manage products, package options, and stock shown in the shop.
           </p>
         </div>
         <a className="admin-preview-link" href="/#product-catalog">
           View public shop <span aria-hidden="true">↗</span>
         </a>
       </section>
+
+      <nav className="admin-section-nav" aria-label="Administrator settings">
+        <a href="/admin/catalog" aria-current="page">Catalog</a>
+        <a href="/admin/delivery-areas">Delivery areas</a>
+        <a href="/admin/orders">Orders</a>
+        <a href="/admin/business-applications">Business applications</a>
+      </nav>
 
       <section className="admin-summary" aria-label="Catalog overview">
         <article className="admin-summary-card">
@@ -294,7 +519,11 @@ export default function CatalogAdminPage() {
               className="admin-primary-button admin-primary-button--compact"
               type="button"
               onClick={startNewProduct}
-              disabled={catalog.categories.length === 0 || isLoading}
+              disabled={
+                isLoading ||
+                isRemovingProduct ||
+                isCreatingCategory
+              }
             >
               <span aria-hidden="true">＋</span> Add product
             </button>
@@ -332,7 +561,13 @@ export default function CatalogAdminPage() {
               <span className="sr-only">Product status</span>
               <select
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
+                disabled={isRemovingProduct || isCreatingCategory}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setSelectedProductIds(new Set());
+                  setProductsToRemove([]);
+                  setRemoveError("");
+                }}
               >
                 <option value="all">Any status</option>
                 <option value="active">Active</option>
@@ -340,6 +575,108 @@ export default function CatalogAdminPage() {
               </select>
             </label>
           </div>
+
+          {selectedActiveProducts.length > 0 && (
+            <div
+              className="admin-selection-toolbar"
+              role="region"
+              aria-label="Selected products"
+            >
+              <p>
+                <strong>{selectedActiveProducts.length}</strong>{" "}
+                {selectedActiveProducts.length === 1
+                  ? "product selected"
+                  : "products selected"}
+              </p>
+              <div>
+                <button
+                  className="admin-selection-clear-button"
+                  type="button"
+                  disabled={isRemovingProduct || isCreatingCategory}
+                  onClick={() => {
+                    setSelectedProductIds(new Set());
+                    setProductsToRemove([]);
+                    setRemoveError("");
+                  }}
+                >
+                  Clear selection
+                </button>
+                <button
+                  className="admin-remove-confirm-button"
+                  type="button"
+                  disabled={isRemovingProduct || isCreatingCategory}
+                  onClick={() => requestProductRemoval(selectedActiveProducts)}
+                >
+                  Remove selected
+                </button>
+              </div>
+            </div>
+          )}
+
+          {catalogNotice && (
+            <p className="admin-save-notice admin-catalog-notice" role="status">
+              <span aria-hidden="true">✓</span> {catalogNotice}
+            </p>
+          )}
+
+          {productsToRemove.length > 0 && (
+            <section
+              className="admin-remove-confirmation"
+              aria-labelledby="admin-remove-confirmation-title"
+            >
+              <div className="admin-remove-confirmation__copy">
+                <h3 id="admin-remove-confirmation-title">
+                  {productsToRemove.length === 1
+                    ? `Remove ${productsToRemove[0].name} from the shop?`
+                    : `Remove ${productsToRemove.length} products from the shop?`}
+                </h3>
+                {productsToRemove.length > 1 && (
+                  <p className="admin-remove-confirmation__items">
+                    {productsToRemove
+                      .slice(0, 4)
+                      .map((product) => product.name)
+                      .join(", ")}
+                    {productsToRemove.length > 4
+                      ? `, and ${productsToRemove.length - 4} more`
+                      : ""}
+                  </p>
+                )}
+                <p>
+                  Customers won’t see{" "}
+                  {productsToRemove.length === 1 ? "it" : "these products"} anymore.
+                  Past orders stay intact, and you can restore{" "}
+                  {productsToRemove.length === 1 ? "it" : "them"} from the
+                  Inactive filter.
+                </p>
+                {removeError && (
+                  <p className="admin-remove-confirmation__error" role="alert">
+                    {removeError}
+                  </p>
+                )}
+              </div>
+              <div className="admin-remove-confirmation__actions">
+                <button
+                  className="admin-remove-cancel-button"
+                  type="button"
+                  onClick={() => {
+                    setProductsToRemove([]);
+                    setRemoveError("");
+                  }}
+                  disabled={isRemovingProduct || isCreatingCategory}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="admin-remove-confirm-button"
+                  type="button"
+                  onClick={confirmProductRemoval}
+                  disabled={isRemovingProduct || isCreatingCategory}
+                >
+                  {isRemovingProduct ? "Removing…" : "Remove product"}
+                </button>
+              </div>
+            </section>
+          )}
 
           {isLoading && (
             <div className="admin-table-message" role="status">
@@ -363,6 +700,25 @@ export default function CatalogAdminPage() {
                   <table className="admin-catalog-table">
                     <thead>
                       <tr>
+                        <th scope="col" className="admin-select-column">
+                          <span className="sr-only">Select visible products</span>
+                          <input
+                            ref={selectVisibleRef}
+                            className="admin-select-checkbox"
+                            type="checkbox"
+                            checked={allVisibleProductsSelected}
+                            onChange={(event) =>
+                              toggleVisibleProductSelection(event.target.checked)
+                            }
+                            disabled={
+                              visibleActiveProductIds.length === 0 ||
+                              isRemovingProduct ||
+                              isCreatingCategory
+                            }
+                            aria-label="Select all visible active products"
+                            title="Select all visible active products"
+                          />
+                        </th>
                         <th scope="col">Product</th>
                         <th scope="col">Stock</th>
                         <th scope="col">Package prices</th>
@@ -389,18 +745,47 @@ export default function CatalogAdminPage() {
                             }
                             key={product.id}
                           >
+                            <td className="admin-select-cell">
+                              <input
+                                className="admin-select-checkbox"
+                                type="checkbox"
+                                checked={selectedProductIds.has(product.id)}
+                                onChange={(event) =>
+                                  toggleProductSelection(
+                                    product.id,
+                                    event.target.checked,
+                                  )
+                                }
+                                disabled={
+                                  !product.is_active ||
+                                  isRemovingProduct ||
+                                  isCreatingCategory
+                                }
+                                aria-label={`Select ${product.name}`}
+                              />
+                            </td>
                             <td>
                               <div className="admin-product-cell">
-                                <span
-                                  className={
-                                    /water/i.test(product.category)
-                                      ? "admin-product-avatar admin-product-avatar--water"
-                                      : "admin-product-avatar"
-                                  }
-                                  aria-hidden="true"
-                                >
-                                  {product.name.slice(0, 1).toUpperCase()}
-                                </span>
+                                {product.image_url ? (
+                                  <img
+                                    className="admin-product-thumbnail"
+                                    src={getProductImageSource(product)}
+                                    alt=""
+                                    width="40"
+                                    height="40"
+                                  />
+                                ) : (
+                                  <span
+                                    className={
+                                      /water/i.test(product.category)
+                                        ? "admin-product-avatar admin-product-avatar--water"
+                                        : "admin-product-avatar"
+                                    }
+                                    aria-hidden="true"
+                                  >
+                                    {product.name.slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
                                 <div>
                                   <strong>{product.name}</strong>
                                   <span>{product.category}</span>
@@ -447,14 +832,28 @@ export default function CatalogAdminPage() {
                               </span>
                             </td>
                             <td className="admin-table-action-cell">
-                              <button
-                                className="admin-edit-button"
-                                type="button"
-                                onClick={() => startEditing(product)}
-                                aria-label={`Edit ${product.name}`}
-                              >
-                                Edit <span aria-hidden="true">↗</span>
-                              </button>
+                              <div className="admin-row-actions">
+                                <button
+                                  className="admin-edit-button"
+                                  type="button"
+                                  onClick={() => startEditing(product)}
+                                  disabled={isRemovingProduct || isCreatingCategory}
+                                  aria-label={`Edit ${product.name}`}
+                                >
+                                  Edit <span aria-hidden="true">↗</span>
+                                </button>
+                                {product.is_active && (
+                                  <button
+                                    className="admin-remove-catalog-button"
+                                    type="button"
+                                    onClick={() => requestProductRemoval([product])}
+                                    disabled={isRemovingProduct || isCreatingCategory}
+                                    aria-label={`Remove ${product.name} from the shop`}
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -468,11 +867,15 @@ export default function CatalogAdminPage() {
                   <strong>
                     {catalog.products.length === 0
                       ? "Your catalog is ready for its first drink."
+                      : statusFilter === "active" && !hasAnyActiveProducts
+                        ? "No active products in the shop."
                       : "No products match those filters."}
                   </strong>
                   <p>
                     {catalog.products.length === 0
                       ? "Add a product and its package options to put it on the shelf."
+                      : statusFilter === "active" && !hasAnyActiveProducts
+                        ? "Removed products are saved under Inactive so you can restore them later."
                       : "Try a different search or category."}
                   </p>
                   {catalog.products.length === 0 && (
@@ -484,6 +887,17 @@ export default function CatalogAdminPage() {
                       Add your first product <span aria-hidden="true">↗</span>
                     </button>
                   )}
+                  {catalog.products.length > 0 &&
+                    statusFilter === "active" &&
+                    !hasAnyActiveProducts && (
+                      <button
+                        className="admin-text-button"
+                        type="button"
+                        onClick={() => setStatusFilter("inactive")}
+                      >
+                        View inactive products <span aria-hidden="true">↗</span>
+                      </button>
+                    )}
                 </div>
               )}
             </>
@@ -505,6 +919,7 @@ export default function CatalogAdminPage() {
                 className="admin-editor-new-button"
                 type="button"
                 onClick={startNewProduct}
+                disabled={isRemovingProduct || isCreatingCategory}
               >
                 <span aria-hidden="true">＋</span> New
               </button>
@@ -540,27 +955,108 @@ export default function CatalogAdminPage() {
                     required
                   />
                 </label>
-                <label className="admin-form-field">
-                  <span>Category</span>
-                  <select
-                    value={draft.category_id}
-                    onChange={(event) =>
-                      updateField("category_id", Number(event.target.value))
-                    }
-                    required
-                    disabled={catalog.categories.length === 0}
+                <div className="admin-form-field admin-category-field">
+                  <label
+                    className="admin-category-field__label"
+                    htmlFor="admin-product-category"
                   >
-                    {catalog.categories.length === 0 ? (
-                      <option value="">No active categories</option>
-                    ) : (
-                      catalog.categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </label>
+                    Category
+                  </label>
+                  <div className="admin-category-control">
+                    <select
+                      id="admin-product-category"
+                      value={draft.category_id}
+                      onChange={(event) =>
+                        updateField("category_id", Number(event.target.value))
+                      }
+                      required
+                      disabled={catalog.categories.length === 0}
+                    >
+                      {catalog.categories.length === 0 ? (
+                        <option value="">No active categories</option>
+                      ) : (
+                        catalog.categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <button
+                      className="admin-category-add-button"
+                      type="button"
+                      onClick={() => {
+                        setIsAddingCategory((current) => !current);
+                        setCategoryCreateError("");
+                      }}
+                      aria-expanded={isAddingCategory}
+                      aria-controls="admin-category-create-panel"
+                      disabled={isCreatingCategory || isRemovingProduct}
+                    >
+                      {isAddingCategory ? "Close" : "+ Add category"}
+                    </button>
+                  </div>
+                  {isAddingCategory && (
+                    <div
+                      className="admin-category-create-panel"
+                      id="admin-category-create-panel"
+                    >
+                      <label
+                        className="admin-form-field"
+                        htmlFor="admin-new-category-name"
+                      >
+                        <span>New category name</span>
+                        <input
+                          id="admin-new-category-name"
+                          type="text"
+                          value={newCategoryName}
+                          onChange={(event) => {
+                            setNewCategoryName(event.target.value);
+                            setCategoryCreateError("");
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              handleCreateCategory();
+                            }
+                          }}
+                          placeholder="e.g. Energy drinks"
+                          maxLength={80}
+                          disabled={isCreatingCategory}
+                        />
+                      </label>
+                      {categoryCreateError && (
+                        <p className="admin-inline-error" role="alert">
+                          {categoryCreateError}
+                        </p>
+                      )}
+                      <div className="admin-category-create-actions">
+                        <button
+                          className="admin-category-cancel-button"
+                          type="button"
+                          onClick={() => {
+                            setIsAddingCategory(false);
+                            setNewCategoryName("");
+                            setCategoryCreateError("");
+                          }}
+                          disabled={isCreatingCategory}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="admin-primary-button admin-category-save-button"
+                          type="button"
+                          onClick={handleCreateCategory}
+                          disabled={
+                            isCreatingCategory || !newCategoryName.trim()
+                          }
+                        >
+                          {isCreatingCategory ? "Creating…" : "Create category"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <label className="admin-form-field">
                   <span>Stock on hand</span>
                   <span className="admin-number-input-wrap">
@@ -589,6 +1085,54 @@ export default function CatalogAdminPage() {
                     maxLength={2000}
                   />
                 </label>
+                <div className="admin-image-field admin-form-field--wide">
+                  <span className="admin-image-field__label">
+                    Product image <small>Optional</small>
+                  </span>
+                  <div className="admin-image-upload">
+                    <div className="admin-image-upload__preview">
+                      {selectedImagePreview || draft.image_url ? (
+                        <img
+                          src={
+                            selectedImagePreview ||
+                            getProductImageSource(draft)
+                          }
+                          alt={`Preview of ${draft.name || "new product"}`}
+                        />
+                      ) : (
+                        <span aria-hidden="true">＋</span>
+                      )}
+                    </div>
+                    <div className="admin-image-upload__content">
+                      <strong>
+                        {selectedImage
+                          ? selectedImage.name
+                          : draft.image_url
+                            ? "Product image saved"
+                            : "Add a photo to this product card"}
+                      </strong>
+                      <p>PNG, JPG, or WEBP · up to 5 MB</p>
+                      <label className="admin-image-upload__button">
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleImageSelection}
+                          disabled={isSaving}
+                          aria-label={
+                            draft.image_url
+                              ? "Replace product image"
+                              : "Upload product image"
+                          }
+                        />
+                        <span>
+                          {selectedImage || draft.image_url
+                            ? "Choose another image"
+                            : "Choose image"}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="admin-product-visibility">
@@ -785,7 +1329,12 @@ export default function CatalogAdminPage() {
                 <button
                   className="admin-primary-button admin-save-button"
                   type="submit"
-                  disabled={isSaving || catalog.categories.length === 0}
+                  disabled={
+                    isSaving ||
+                    isRemovingProduct ||
+                    isCreatingCategory ||
+                    catalog.categories.length === 0
+                  }
                 >
                   {isSaving
                     ? "Saving changes…"

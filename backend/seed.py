@@ -124,8 +124,19 @@ def seed_admin():
     db.commit()
 
 
+def seed_delivery_areas():
+    """Add a pair of Phnom Penh demo areas without changing saved settings."""
+    db = get_db()
+    db.executemany(
+        "INSERT OR IGNORE INTO delivery_areas (name, fee) VALUES (?, ?)",
+        (("BKK 1", 5000), ("Tuol Kork", 7000)),
+    )
+    db.commit()
+
+
 if __name__ == "__main__":
     with app.app_context():
         seed_products()
         seed_admin()
+        seed_delivery_areas()
         print(f"Sample drinks added. Demo admin login: {DEMO_ADMIN_LOGIN}")

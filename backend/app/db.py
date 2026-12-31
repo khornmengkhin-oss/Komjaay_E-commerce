@@ -1,7 +1,7 @@
 """SQLite connection helpers."""
 
-import sqlite3
 import os
+import sqlite3
 from flask import current_app, g
 
 
@@ -13,8 +13,102 @@ def get_db():
         g.db = sqlite3.connect(database_path)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
+        _ensure_product_image_column(g.db)
+        _ensure_order_cancellation_column(g.db)
+        _ensure_business_applications_table(g.db)
 
     return g.db
+
+
+def _ensure_product_image_column(connection):
+    """Add product image storage to databases created before image uploads."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(products)").fetchall()
+    }
+    if "image_url" in columns:
+        return
+
+    connection.execute("ALTER TABLE products ADD COLUMN image_url TEXT")
+    connection.commit()
+
+
+def _ensure_order_cancellation_column(connection):
+    """Add the cancellation reason field to databases created by older versions."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orders'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(orders)").fetchall()
+    }
+    if "cancellation_reason" in columns:
+        return
+
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(orders)").fetchall()
+        }
+        if "cancellation_reason" not in columns:
+            connection.execute("ALTER TABLE orders ADD COLUMN cancellation_reason TEXT")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _ensure_business_applications_table(connection):
+    """Create business application storage for databases initialized earlier."""
+    users_table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'"
+    ).fetchone()
+    if users_table is None:
+        return
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS business_applications (
+            id INTEGER PRIMARY KEY,
+            customer_id INTEGER NOT NULL,
+            company_name TEXT NOT NULL,
+            contact_person TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            business_address TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Pending'
+                CHECK (status IN ('Pending', 'Approved', 'Rejected')),
+            reviewed_by INTEGER,
+            reviewed_at TEXT,
+            review_note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (customer_id) REFERENCES users(id)
+                ON DELETE RESTRICT,
+            FOREIGN KEY (reviewed_by) REFERENCES users(id)
+                ON DELETE SET NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_business_applications_customer_created "
+        "ON business_applications(customer_id, created_at DESC, id DESC)"
+    )
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "idx_business_applications_one_pending_per_customer "
+        "ON business_applications(customer_id) WHERE status = 'Pending'"
+    )
+    connection.commit()
 
 
 def close_db(_error=None):
@@ -22,12 +116,14 @@ def close_db(_error=None):
     if db is not None:
         db.close()
 
+
 def init_app(app):
     app.teardown_appcontext(close_db)
     @app.cli.command("init-db")
     def init_db_command():
         init_db()
         print("Initialized the database.")
+
 
 def init_db():
     with current_app.open_resource("schema.sql") as file:

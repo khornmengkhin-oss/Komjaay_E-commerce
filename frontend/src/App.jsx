@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 import { getCurrentUser, signOut } from "./api/client.js";
+import BusinessReviewPage from "./pages/admin/BusinessReviewPage.jsx";
 import CatalogAdminPage from "./pages/admin/CatalogAdminPage.jsx";
+import DeliveryAreasPage from "./pages/admin/DeliveryAreasPage.jsx";
+import OrdersAdminPage from "./pages/admin/OrdersAdminPage.jsx";
 import SignIn from "./pages/auth/SignIn.jsx";
 import Register from "./pages/auth/Register.jsx";
+import BusinessApplicationPage from "./pages/customer/BusinessApplicationPage.jsx";
+import Cart from "./pages/customer/Cart.jsx";
+import Checkout from "./pages/customer/Checkout.jsx";
 import Catalog from "./pages/customer/Catalog.jsx";
+import MyOrders from "./pages/customer/MyOrders.jsx";
+import ProductDetail from "./pages/customer/ProductDetail.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -11,6 +19,10 @@ export default function App() {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [authNotice, setAuthNotice] = useState("");
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  const productDetailMatch = path.match(/^\/products\/(\d+)$/);
+  const isAdminRoute = path === "/admin" || path.startsWith("/admin/");
+  const signInHref =
+    path === "/" ? "/signin" : "/signin?next=" + encodeURIComponent(path);
 
   useEffect(() => {
     let ignoreResult = false;
@@ -58,7 +70,14 @@ export default function App() {
   }
 
   function handleSignedIn() {
-    window.location.assign("/");
+    const destination = new URLSearchParams(window.location.search).get("next");
+    window.location.assign(
+      destination?.startsWith("/") &&
+        !destination.startsWith("//") &&
+        !destination.includes("\\")
+        ? destination
+        : "/",
+    );
   }
 
   let page;
@@ -66,6 +85,47 @@ export default function App() {
     page = <SignIn onSignedIn={handleSignedIn} />;
   } else if (path === "/register") {
     page = <Register />;
+  } else if (productDetailMatch) {
+    page = <ProductDetail productId={Number(productDetailMatch[1])} />;
+  } else if (path === "/cart") {
+    page = isCheckingSession ? (
+      <main className="route-state" role="status">
+        <span className="loading-dot" aria-hidden="true" />
+        Checking your saved cart…
+      </main>
+    ) : (
+      <Cart isAuthenticated={Boolean(user)} />
+    );
+  } else if (path === "/checkout") {
+    page = isCheckingSession ? (
+      <main className="route-state" role="status">
+        <span className="loading-dot" aria-hidden="true" />
+        Preparing your checkout…
+      </main>
+    ) : (
+      <Checkout isAuthenticated={Boolean(user)} userId={user?.id} />
+    );
+  } else if (path === "/orders") {
+    page = isCheckingSession ? (
+      <main className="route-state" role="status">
+        <span className="loading-dot" aria-hidden="true" />
+        Loading your orders…
+      </main>
+    ) : (
+      <MyOrders isAuthenticated={Boolean(user)} />
+    );
+  } else if (path === "/business-application") {
+    page = isCheckingSession ? (
+      <main className="route-state" role="status">
+        <span className="loading-dot" aria-hidden="true" />
+        Loading your business application…
+      </main>
+    ) : (
+      <BusinessApplicationPage
+        isAuthenticated={Boolean(user)}
+        isCustomer={user?.role === "customer"}
+      />
+    );
   } else if (path === "/admin" || path.startsWith("/admin/")) {
     if (isCheckingSession) {
       page = (
@@ -75,14 +135,22 @@ export default function App() {
         </main>
       );
     } else if (user?.role === "admin") {
-      page = <CatalogAdminPage />;
+      page = path === "/admin/delivery-areas" ? (
+        <DeliveryAreasPage />
+      ) : path === "/admin/orders" ? (
+        <OrdersAdminPage />
+      ) : path === "/admin/business-applications" ? (
+        <BusinessReviewPage />
+      ) : (
+        <CatalogAdminPage />
+      );
     } else {
       page = (
         <main className="route-state route-state--blocked">
           <p className="auth-card__eyebrow">Administrator area</p>
           <h1>Sign in with an administrator account</h1>
           <p>This area is available to the shop administrator.</p>
-          <a className="hero-button" href="/signin">
+          <a className="hero-button" href={signInHref}>
             Go to sign in <span aria-hidden="true">↗</span>
           </a>
         </main>
@@ -94,31 +162,48 @@ export default function App() {
 
   return (
     <div className="site-frame" id="top">
-      <div className="promo-bar">
-        <div className="promo-bar__inner">
-          <p>
-            <span className="promo-dot" aria-hidden="true" />
-            Drinks for good days
-          </p>
-          <p>Pickup and delivery in supported Phnom Penh areas</p>
-        </div>
-      </div>
+      <a className="skip-link" href="#app-content">
+        Skip to content
+      </a>
 
-      <header className="site-header">
+      <header className={isAdminRoute ? "site-header site-header--admin" : "site-header"}>
         <div className="site-header__inner">
           <a className="brand" href="/" aria-label="Komjaay home">
-            <span className="brand__mark" aria-hidden="true">
-              K
-            </span>
-            <span className="brand__name">komjaay</span>
+            <img
+              className="brand__mark"
+              src="/images/komjaay-logo-mark.png"
+              alt=""
+              aria-hidden="true"
+              width="36"
+              height="36"
+            />
+            <span className="brand__name">Komjaay</span>
           </a>
 
-          <nav className="site-nav" aria-label="Main navigation">
-            <a href="/#product-catalog">Shop all</a>
-            <a href="/#catalog-controls">Find a drink</a>
-          </nav>
+          {isAdminRoute ? (
+            <span className="site-nav__context">Shop administration</span>
+          ) : (
+            <nav className="site-nav" aria-label="Main navigation">
+              <a href="/#product-catalog">Shop</a>
+              {user?.role === "customer" && <a href="/orders">My orders</a>}
+              {user?.role !== "admin" && (
+                <a href="/business-application">Business</a>
+              )}
+              {user?.role === "admin" && (
+                <a href="/admin/catalog">Admin</a>
+              )}
+            </nav>
+          )}
 
           <div className="header-actions">
+            <a className="cart-link" href="/cart" aria-label="View your cart">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4h2l2.1 10.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 1.9-1.4L21 8H6" />
+                <circle cx="10" cy="20" r="1" />
+                <circle cx="18" cy="20" r="1" />
+              </svg>
+              Cart
+            </a>
             {isCheckingSession ? (
               <span className="header-status" role="status">
                 Checking account…
@@ -126,14 +211,9 @@ export default function App() {
             ) : user ? (
               <>
                 <span className="account-greeting">
-                  <span className="account-greeting__label">Signed in as</span>
+                  <span className="account-greeting__label">Account</span>
                   <strong title={user.login_name}>{user.login_name}</strong>
                 </span>
-                {user.role === "admin" && (
-                  <a className="admin-link" href="/admin/catalog">
-                    Admin
-                  </a>
-                )}
                 <button
                   className="header-signout"
                   type="button"
@@ -144,8 +224,8 @@ export default function App() {
                 </button>
               </>
             ) : (
-              <a className="header-cta" href="/signin">
-                Sign in <span aria-hidden="true">↗</span>
+              <a className="header-cta" href={signInHref}>
+                Sign in
               </a>
             )}
           </div>
@@ -158,13 +238,30 @@ export default function App() {
         </p>
       )}
 
-      {page}
+      <div className="app-content" id="app-content" tabIndex="-1">
+        {page}
+      </div>
 
       <footer className="site-footer" id="shop-footer">
-        <a className="footer-brand" href="/">
-          Komjaay
-        </a>
-        <p>Everyday drinks, made easy to find.</p>
+        <div className="site-footer__identity">
+          <a className="footer-brand" href="/">
+            <img
+              src="/images/komjaay-logo-mark.png"
+              alt=""
+              aria-hidden="true"
+              width="28"
+              height="28"
+            />
+            <span>Komjaay</span>
+          </a>
+          <p>Everyday drinks, made easy to find.</p>
+        </div>
+        {user?.role === "customer" && (
+          <a className="back-to-top" href="/orders">My orders</a>
+        )}
+        {user?.role === "customer" && (
+          <a className="back-to-top" href="/business-application">Business application</a>
+        )}
         <a className="back-to-top" href="#top">
           Back to top ↑
         </a>

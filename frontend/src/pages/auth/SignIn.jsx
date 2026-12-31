@@ -30,7 +30,6 @@ export default function SignIn({ onSignedIn }) {
   return (
     <AuthLayout>
       <div className="auth-card__heading">
-        <p className="auth-card__eyebrow">Welcome back</p>
         <h2 id="auth-form-title">Sign in to Komjaay</h2>
         <p>Use your account name and password to continue.</p>
       </div>

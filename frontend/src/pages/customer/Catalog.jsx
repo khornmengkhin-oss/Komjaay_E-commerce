@@ -59,45 +59,27 @@ export default function Catalog() {
     <main className="catalog-page">
       <section className="hero-banner" aria-labelledby="catalog-title">
         <div className="hero-copy">
-          <p className="eyebrow">
-            <span className="eyebrow__dash" aria-hidden="true" />
-            Your neighborhood drink shop
-          </p>
           <h1 id="catalog-title">
-            Refresh your
+            Drinks for your
             <br />
-            everyday.
+            everyday
           </h1>
           <p className="hero-description">
-            Discover the drinks you love, with clear prices for a single
-            bottle or a carton.
+            Singles, cartons, pickup and delivery across Phnom Penh.
           </p>
           <a className="hero-button" href="#product-catalog">
-            Explore the catalog <span aria-hidden="true">↗</span>
+            Shop drinks
           </a>
-
-          <div className="hero-highlights" aria-label="Shop highlights">
-            <span>Everyday favorites</span>
-            <span>Single and carton options</span>
-          </div>
         </div>
 
-        <div className="hero-visual" aria-hidden="true">
-          <span className="hero-orbit hero-orbit--large" />
-          <span className="hero-orbit hero-orbit--small" />
-          <span className="hero-spark hero-spark--one">✦</span>
-          <span className="hero-spark hero-spark--two">✦</span>
-          <div className="hero-can">
-            <span className="hero-can__rim" />
-            <span className="hero-can__logo">K</span>
-            <span className="hero-can__label">
-              GOOD
-              <br />
-              DRINKS
-            </span>
-            <span className="hero-can__bottom" />
-          </div>
-          <span className="hero-visual-note">A little refresh goes a long way</span>
+        <div className="hero-visual">
+          <img
+            src="/images/komjaay-roselle-love-basket.jpg"
+            alt="Roselle Love drink bottles packed in a woven bicycle basket"
+            width="1080"
+            height="720"
+            fetchPriority="high"
+          />
         </div>
       </section>
 
@@ -107,12 +89,14 @@ export default function Catalog() {
         aria-labelledby="products-title"
       >
         <div className="section-heading">
-          <div>
-            <p className="eyebrow">Made for your day</p>
-            <h2 id="products-title">Find your favorite</h2>
+          <div className="catalog-heading-copy">
+            <p className="catalog-recommendation-pill">
+              <span aria-hidden="true">♥</span> Recommended for you
+            </p>
+            <h2 id="products-title">Shop drinks</h2>
           </div>
           <p className="section-heading__note">
-            Browse singles and cartons, all in one place.
+            Choose a drink to view package sizes and prices.
           </p>
         </div>
 
@@ -170,16 +154,6 @@ export default function Catalog() {
 
         {!isLoading && !error && (
           <>
-            <div className="results-bar" role="status">
-              <span>
-                Showing <strong>{filteredProducts.length}</strong>{" "}
-                {filteredProducts.length === 1 ? "drink" : "drinks"}
-              </span>
-              {selectedCategory && (
-                <span className="active-filter">{selectedCategory}</span>
-              )}
-            </div>
-
             {filteredProducts.length > 0 ? (
               <div className="product-grid">
                 {filteredProducts.map((product) => (

@@ -210,9 +210,12 @@ These are the routes named in the development plan and daily file guide. Add req
 | --- | --- | --- |
 | `GET /api/health` | Public | Check that Flask is running. |
 | `GET /api/products` | Public | List active beverages and packaging options. |
-| `GET /api/products/admin` | Admin | List all catalog items, package options, and active seeded categories. |
+| `GET /api/products/admin` | Admin | List all catalog items, package options, and active categories. |
+| `POST /api/products/categories` | Admin | Create a product category for catalog items. |
 | `POST /api/products` | Admin | Create a beverage and its package options. |
 | `PUT /api/products/<product_id>` | Admin | Edit a beverage, stock, status, and package options. |
+| `DELETE /api/products/<product_id>` | Admin | Remove a beverage from the public shop while preserving order history. |
+| `POST /api/products/bulk-remove` | Admin | Remove selected beverages from the public shop together. |
 | `POST /api/auth/register` | Public | Create a customer account. |
 | `POST /api/auth/login` | Public | Sign in and receive a Flask session cookie. |
 | `POST /api/auth/logout` | Public | Clear the current session cookie. |
