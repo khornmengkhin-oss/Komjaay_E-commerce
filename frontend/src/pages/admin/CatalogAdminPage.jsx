@@ -401,7 +401,6 @@ export default function CatalogAdminPage() {
         0,
         Math.min(100, Math.round(drag.positionY - (deltaY / drag.height) * 100)),
       ),
-      image_zoom: Math.max(125, Number(current.image_zoom) || 100),
     }));
     setFormError("");
     setNotice("");
@@ -1248,7 +1247,7 @@ export default function CatalogAdminPage() {
                       <div className="admin-image-framing__heading">
                         <div>
                           <strong>Adjust the card image</strong>
-                          <p>Drag the preview or fine-tune its framing.</p>
+                          <p>Position and zoom are separate controls.</p>
                         </div>
                         <button
                           className="admin-image-framing__reset"
