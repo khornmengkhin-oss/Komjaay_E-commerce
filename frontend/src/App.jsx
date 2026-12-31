@@ -7,11 +7,10 @@ import OrdersAdminPage from "./pages/admin/OrdersAdminPage.jsx";
 import SignIn from "./pages/auth/SignIn.jsx";
 import Register from "./pages/auth/Register.jsx";
 import BusinessApplicationPage from "./pages/customer/BusinessApplicationPage.jsx";
-import Cart from "./pages/customer/Cart.jsx";
 import Checkout from "./pages/customer/Checkout.jsx";
 import Catalog from "./pages/customer/Catalog.jsx";
 import MyOrders from "./pages/customer/MyOrders.jsx";
-import ProductDetail from "./pages/customer/ProductDetail.jsx";
+import ShoppingPage from "./pages/customer/ShoppingPage.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -85,16 +84,17 @@ export default function App() {
     page = <SignIn onSignedIn={handleSignedIn} />;
   } else if (path === "/register") {
     page = <Register />;
-  } else if (productDetailMatch) {
-    page = <ProductDetail productId={Number(productDetailMatch[1])} />;
-  } else if (path === "/cart") {
+  } else if (productDetailMatch || path === "/cart") {
     page = isCheckingSession ? (
       <main className="route-state" role="status">
         <span className="loading-dot" aria-hidden="true" />
-        Checking your saved cart…
+        Preparing your shopping space…
       </main>
     ) : (
-      <Cart isAuthenticated={Boolean(user)} />
+      <ShoppingPage
+        isAuthenticated={Boolean(user)}
+        productId={productDetailMatch ? Number(productDetailMatch[1]) : undefined}
+      />
     );
   } else if (path === "/checkout") {
     page = isCheckingSession ? (
