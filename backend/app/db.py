@@ -121,10 +121,11 @@ def _ensure_product_flavors_table(connection):
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS product_flavors (
-            id INTEGER PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             product_id INTEGER NOT NULL,
             name TEXT NOT NULL,
             image_url TEXT NOT NULL,
+            stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
             sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
             FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
         )
@@ -142,6 +143,107 @@ def _ensure_product_flavors_table(connection):
         ON product_flavors(product_id, sort_order, id)
         """
     )
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(product_flavors)").fetchall()
+    }
+    if "stock_units" not in columns:
+        connection.execute(
+            "ALTER TABLE product_flavors ADD COLUMN stock_units INTEGER NOT NULL "
+            "DEFAULT 0 CHECK (stock_units >= 0)"
+        )
+        products = connection.execute(
+            """
+            SELECT p.id, p.stock_units
+            FROM products AS p
+            WHERE EXISTS (
+                SELECT 1 FROM product_flavors AS f WHERE f.product_id = p.id
+            )
+            """
+        ).fetchall()
+        for product in products:
+            flavors = connection.execute(
+                "SELECT id FROM product_flavors WHERE product_id = ? "
+                "ORDER BY sort_order, id",
+                (product["id"],),
+            ).fetchall()
+            base_stock, remainder = divmod(product["stock_units"], len(flavors))
+            for index, flavor in enumerate(flavors):
+                connection.execute(
+                    "UPDATE product_flavors SET stock_units = ? WHERE id = ?",
+                    (base_stock + (index < remainder), flavor["id"]),
+                )
+
+    flavor_table = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'product_flavors'"
+    ).fetchone()
+    if flavor_table and "AUTOINCREMENT" not in flavor_table["sql"].upper():
+        max_referenced_id = connection.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM product_flavors"
+        ).fetchone()[0]
+        for table_name in ("cart_items", "order_items"):
+            existing_table = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                (table_name,),
+            ).fetchone()
+            if existing_table is None:
+                continue
+            table_columns = {
+                row["name"]
+                for row in connection.execute(
+                    f"PRAGMA table_info({table_name})"
+                ).fetchall()
+            }
+            if "flavor_id" not in table_columns:
+                continue
+            referenced_id = connection.execute(
+                f"SELECT COALESCE(MAX(flavor_id), 0) FROM {table_name}"
+            ).fetchone()[0]
+            max_referenced_id = max(max_referenced_id, referenced_id)
+
+        connection.execute(
+            """
+            CREATE TABLE product_flavors_with_sequence (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                image_url TEXT NOT NULL,
+                stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
+                sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+                FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO product_flavors_with_sequence
+                (id, product_id, name, image_url, stock_units, sort_order)
+            SELECT id, product_id, name, image_url, stock_units, sort_order
+            FROM product_flavors
+            """
+        )
+        connection.execute("DROP TABLE product_flavors")
+        connection.execute(
+            "ALTER TABLE product_flavors_with_sequence RENAME TO product_flavors"
+        )
+        connection.execute(
+            "DELETE FROM sqlite_sequence WHERE name = 'product_flavors'"
+        )
+        connection.execute(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('product_flavors', ?)",
+            (max_referenced_id,),
+        )
+
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_product_flavors_product_name "
+            "ON product_flavors(product_id, name COLLATE NOCASE)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_product_flavors_product_order "
+            "ON product_flavors(product_id, sort_order, id)"
+        )
     connection.commit()
 
 

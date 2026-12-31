@@ -730,6 +730,50 @@
   line-height: 1.5;
 }
 
+.admin-flavor-stock-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-flavor-stock-summary strong {
+  color: var(--ink);
+}
+
+.admin-flavor-stock-summary--balanced {
+  border-color: #c6decf;
+  background: var(--success-soft);
+}
+
+.admin-flavor-stock-summary--balanced > strong {
+  color: var(--success);
+}
+
+.admin-flavor-stock-summary--mismatch {
+  border-color: #e9c8c4;
+  background: #fff7f7;
+}
+
+.admin-flavor-stock-summary--mismatch > strong {
+  color: var(--brand);
+}
+
+.admin-flavor-stock-help {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
 .admin-flavor-empty {
   padding: 13px 14px;
   border: 1px dashed #dfc8c9;
@@ -765,6 +809,12 @@
 .admin-flavor-card__body {
   display: grid;
   gap: 11px;
+}
+
+.admin-flavor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .admin-flavor-image-field {
@@ -904,5 +954,15 @@
 
   .admin-flavor-editor__heading .admin-add-package-button {
     align-self: flex-start;
+  }
+
+  .admin-flavor-stock-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .admin-flavor-fields {
+    grid-template-columns: 1fr;
   }
 }

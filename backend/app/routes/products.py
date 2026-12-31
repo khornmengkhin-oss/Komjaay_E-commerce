@@ -128,6 +128,7 @@ def _validate_product(data):
             return None, "Each flavor needs a name and its own image."
         flavor_id = flavor.get("id")
         flavor_name = flavor.get("name")
+        flavor_stock_units = flavor.get("stock_units")
         if flavor_id is not None and not _valid_integer(flavor_id, minimum=1):
             return None, "Flavor IDs must be valid whole numbers."
         if flavor_id is not None and flavor_id in flavor_ids:
@@ -140,12 +141,24 @@ def _validate_product(data):
             or len(flavor_name.strip()) > 80
         ):
             return None, "Every flavor needs a name of 80 characters or fewer."
+        if not _valid_integer(flavor_stock_units):
+            return None, "Stock for each flavor must be a whole number of 0 or more."
         normalized_child_flavor_name = flavor_name.strip()
         if normalized_child_flavor_name.casefold() in flavor_names:
             return None, "Flavor names must be unique for this product."
         flavor_names.add(normalized_child_flavor_name.casefold())
-        normalized_flavors.append(
-            {"id": flavor_id, "name": normalized_child_flavor_name}
+        normalized_flavors.append({
+            "id": flavor_id,
+            "name": normalized_child_flavor_name,
+            "stock_units": flavor_stock_units,
+        })
+
+    flavor_stock_total = sum(flavor["stock_units"] for flavor in normalized_flavors)
+    if normalized_flavors and flavor_stock_total != stock_units:
+        return (
+            None,
+            f"Flavor stock totals {flavor_stock_total} units, but product stock is "
+            f"{stock_units}. Adjust the flavor quantities so they match.",
         )
 
     return {
@@ -475,13 +488,15 @@ def _save_product(
             if flavor["id"] is None:
                 db.execute(
                     """
-                    INSERT INTO product_flavors (product_id, name, image_url, sort_order)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO product_flavors
+                        (product_id, name, image_url, stock_units, sort_order)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     (
                         saved_product_id,
                         flavor["name"],
                         flavor["image_url"],
+                        flavor["stock_units"],
                         flavor["sort_order"],
                     ),
                 )
@@ -489,12 +504,13 @@ def _save_product(
                 db.execute(
                     """
                     UPDATE product_flavors
-                    SET name = ?, image_url = ?, sort_order = ?
+                    SET name = ?, image_url = ?, stock_units = ?, sort_order = ?
                     WHERE id = ? AND product_id = ?
                     """,
                     (
                         flavor["name"],
                         flavor["image_url"],
+                        flavor["stock_units"],
                         flavor["sort_order"],
                         flavor["id"],
                         saved_product_id,
@@ -696,7 +712,7 @@ def _attach_product_flavors(db, products):
     placeholders = ", ".join("?" for _ in product_ids)
     rows = db.execute(
         f"""
-        SELECT id, product_id, name, image_url, sort_order
+        SELECT id, product_id, name, image_url, stock_units, sort_order
         FROM product_flavors
         WHERE product_id IN ({placeholders})
         ORDER BY product_id, sort_order, id
@@ -711,6 +727,7 @@ def _attach_product_flavors(db, products):
                 "id": row["id"],
                 "name": row["name"],
                 "image_url": row["image_url"],
+                "stock_units": row["stock_units"],
                 "sort_order": row["sort_order"],
             }
         )

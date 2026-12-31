@@ -228,17 +228,49 @@ def _cancel_order(order_id, allowed_statuses, user_id=None, reason=None):
 
         reserved_stock = db.execute(
             """
-            SELECT product_id, SUM(package_size * quantity) AS units_reserved
+            SELECT product_id, flavor_id,
+                   SUM(package_size * quantity) AS units_reserved
             FROM order_items
             WHERE order_id = ?
-            GROUP BY product_id
+            GROUP BY product_id, flavor_id
             """,
             (order_id,),
         ).fetchall()
+        product_stock_to_restore = {}
         for item in reserved_stock:
+            product_stock_to_restore[item["product_id"]] = (
+                product_stock_to_restore.get(item["product_id"], 0)
+                + item["units_reserved"]
+            )
+
+            flavor = None
+            if item["flavor_id"] is not None:
+                flavor = db.execute(
+                    "SELECT id FROM product_flavors WHERE id = ? AND product_id = ?",
+                    (item["flavor_id"], item["product_id"]),
+                ).fetchone()
+            if flavor is None:
+                flavor = db.execute(
+                    "SELECT id FROM product_flavors WHERE product_id = ? "
+                    "ORDER BY sort_order, id LIMIT 1",
+                    (item["product_id"],),
+                ).fetchone()
+            if flavor is not None:
+                flavor_stock_result = db.execute(
+                    "UPDATE product_flavors SET stock_units = stock_units + ? "
+                    "WHERE id = ? AND product_id = ?",
+                    (item["units_reserved"], flavor["id"], item["product_id"]),
+                )
+                if flavor_stock_result.rowcount != 1:
+                    raise OrderStatusError(
+                        "Reserved flavor stock could not be returned. "
+                        "The order was not cancelled."
+                    )
+
+        for product_id, units_reserved in product_stock_to_restore.items():
             stock_result = db.execute(
                 "UPDATE products SET stock_units = stock_units + ? WHERE id = ?",
-                (item["units_reserved"], item["product_id"]),
+                (units_reserved, product_id),
             )
             if stock_result.rowcount != 1:
                 raise OrderStatusError(
@@ -351,6 +383,7 @@ def create_order(user_id, checkout_key, submitted_quote):
             return {"kind": "quote_changed", "quote": current_quote}
 
         product_demand = {}
+        flavor_demand = {}
         for item in current_quote["items"]:
             demand = product_demand.setdefault(
                 item["product_id"],
@@ -360,6 +393,11 @@ def create_order(user_id, checkout_key, submitted_quote):
                 },
             )
             demand["units_required"] += item["units_required"]
+            if item["flavor_id"] is not None:
+                flavor_demand[item["flavor_id"]] = (
+                    flavor_demand.get(item["flavor_id"], 0)
+                    + item["units_required"]
+                )
 
         for product_id, demand in product_demand.items():
             result = db.execute(
@@ -377,6 +415,19 @@ def create_order(user_id, checkout_key, submitted_quote):
             if result.rowcount != 1:
                 raise QuoteError(
                     f"Not enough stock for {demand['product_name']}. Review your cart and try again.",
+                    409,
+                )
+
+        for flavor_id, units_required in flavor_demand.items():
+            result = db.execute(
+                "UPDATE product_flavors SET stock_units = stock_units - ? "
+                "WHERE id = ? AND stock_units >= ?",
+                (units_required, flavor_id, units_required),
+            )
+            if result.rowcount != 1:
+                raise QuoteError(
+                    "Flavor stock changed while your order was being placed. "
+                    "Review your cart and try again.",
                     409,
                 )
 

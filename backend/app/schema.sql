@@ -54,10 +54,11 @@ CREATE TABLE IF NOT EXISTS product_options (
 );
 
 CREATE TABLE IF NOT EXISTS product_flavors (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     product_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     image_url TEXT NOT NULL,
+    stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
     sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     FOREIGN KEY (product_id) REFERENCES products(id)
         ON DELETE CASCADE

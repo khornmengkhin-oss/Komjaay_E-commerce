@@ -95,6 +95,9 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
     [products, selectedProductId],
   );
   const flavors = product?.flavors ?? [];
+  const selectedFlavor = flavors.find(
+    (flavor) => Number(flavor.id) === Number(selectedFlavorId),
+  );
 
   useEffect(() => {
     setSelectedFlavorId(null);
@@ -281,9 +284,17 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                   {flavors.map((flavor) => (
                     <article
                       className={
-                        Number(selectedFlavorId) === Number(flavor.id)
-                          ? "shopping-flavor-card shopping-flavor-card--selected"
-                          : "shopping-flavor-card"
+                        [
+                          "shopping-flavor-card",
+                          Number(selectedFlavorId) === Number(flavor.id)
+                            ? "shopping-flavor-card--selected"
+                            : "",
+                          Number(flavor.stock_units) === 0
+                            ? "shopping-flavor-card--unavailable"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")
                       }
                       key={flavor.id}
                     >
@@ -291,6 +302,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                         type="button"
                         className="shopping-flavor-select"
                         aria-pressed={Number(selectedFlavorId) === Number(flavor.id)}
+                        disabled={Number(flavor.stock_units) === 0}
                         onClick={() => {
                           setSelectedFlavorId(flavor.id);
                           setAddActionError("");
@@ -316,6 +328,15 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                         </span>
                         <span className="shopping-flavor-copy">
                           <strong>{flavor.name}</strong>
+                          <small
+                            className={
+                              Number(flavor.stock_units) === 0
+                                ? "shopping-flavor-status shopping-flavor-status--unavailable"
+                                : "shopping-flavor-status"
+                            }
+                          >
+                            {Number(flavor.stock_units) === 0 ? "Out of stock" : "In stock"}
+                          </small>
                         </span>
                         {Number(selectedFlavorId) === Number(flavor.id) && (
                           <span className="shopping-flavor-selected-mark" aria-hidden="true">
@@ -345,48 +366,65 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
 
               {product.options.length > 0 ? (
                 <ul className="shopping-option-list">
-                  {product.options.map((option) => (
-                    <li className="shopping-option" key={option.id}>
-                      <div>
-                        <h3>{option.name}</h3>
-                        <p>
-                          {option.package_size} unit
-                          {option.package_size === 1 ? "" : "s"} per package
-                        </p>
-                        <p
-                          className={`availability ${
-                            option.available
-                              ? "availability--in-stock"
-                              : "availability--out-of-stock"
-                          }`}
-                        >
-                          {option.available
-                            ? `${option.available_packages} package${option.available_packages === 1 ? "" : "s"} available`
-                            : "Out of stock"}
-                        </p>
-                      </div>
-                      <div className="shopping-option-purchase">
-                        <strong>{formatPrice(option.price)}</strong>
-                        <button
-                          className="add-to-cart-button"
-                          type="button"
-                          onClick={() => handleAddToCart(option)}
-                          disabled={
-                            !option.available ||
-                            pendingOptionId !== null ||
-                            pendingCartItemId !== null ||
-                            (flavors.length > 0 && selectedFlavorId === null)
-                          }
-                        >
-                          {!option.available
-                            ? "Unavailable"
-                            : pendingOptionId === option.id
-                              ? "Adding…"
-                              : "Add to cart"}
-                        </button>
-                      </div>
-                    </li>
-                  ))}
+                  {product.options.map((option) => {
+                    const flavorAvailablePackages = selectedFlavor
+                      ? Math.floor(
+                          Number(selectedFlavor.stock_units) /
+                            Number(option.package_size),
+                        )
+                      : option.available_packages;
+                    const optionIsAvailable = flavors.length > 0
+                      ? Boolean(selectedFlavor) && flavorAvailablePackages > 0
+                      : option.available;
+
+                    return (
+                      <li className="shopping-option" key={option.id}>
+                        <div>
+                          <h3>{option.name}</h3>
+                          <p>
+                            {option.package_size} unit
+                            {option.package_size === 1 ? "" : "s"} per package
+                          </p>
+                          <p
+                            className={`availability ${
+                              flavors.length > 0 && !selectedFlavor
+                                ? ""
+                                : optionIsAvailable
+                                  ? "availability--in-stock"
+                                  : "availability--out-of-stock"
+                            }`}
+                          >
+                            {flavors.length > 0 && !selectedFlavor
+                              ? "Select a flavor to check availability"
+                              : optionIsAvailable
+                                ? `${flavorAvailablePackages} package${flavorAvailablePackages === 1 ? "" : "s"} available`
+                                : "Out of stock for this flavor"}
+                          </p>
+                        </div>
+                        <div className="shopping-option-purchase">
+                          <strong>{formatPrice(option.price)}</strong>
+                          <button
+                            className="add-to-cart-button"
+                            type="button"
+                            onClick={() => handleAddToCart(option)}
+                            disabled={
+                              !optionIsAvailable ||
+                              pendingOptionId !== null ||
+                              pendingCartItemId !== null
+                            }
+                          >
+                            {flavors.length > 0 && !selectedFlavor
+                              ? "Choose a flavor"
+                              : !optionIsAvailable
+                                ? "Unavailable"
+                                : pendingOptionId === option.id
+                                  ? "Adding…"
+                                  : "Add to cart"}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="shopping-empty-options">

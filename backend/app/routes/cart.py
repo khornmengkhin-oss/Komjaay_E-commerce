@@ -134,14 +134,21 @@ def add_cart_item():
 
     db = get_db()
     option = db.execute(
-        "SELECT product_id FROM product_options WHERE id = ?", (option_id,)
+        """
+        SELECT o.product_id, o.package_size, p.stock_units
+        FROM product_options AS o
+        JOIN products AS p ON p.id = o.product_id
+        WHERE o.id = ?
+        """,
+        (option_id,),
     ).fetchone()
     flavor_name = None
     flavor_image_url = None
+    flavor_stock_units = None
     if flavor_id is not None:
         flavor = db.execute(
             """
-            SELECT name, image_url FROM product_flavors
+            SELECT name, image_url, stock_units FROM product_flavors
             WHERE id = ? AND product_id = ?
             """,
             (flavor_id, option["product_id"]),
@@ -150,6 +157,7 @@ def add_cart_item():
             return {"error": "Choose a flavor that belongs to this product."}, 400
         flavor_name = flavor["name"]
         flavor_image_url = flavor["image_url"]
+        flavor_stock_units = flavor["stock_units"]
     else:
         has_flavors = db.execute(
             "SELECT 1 FROM product_flavors WHERE product_id = ? LIMIT 1",
@@ -159,6 +167,44 @@ def add_cart_item():
             return {"error": "Choose a flavor before adding this package."}, 400
 
     cart = _get_or_create_cart(g.current_user["id"])
+    product_lines = db.execute(
+        """
+        SELECT ci.quantity, o.package_size
+        FROM cart_items AS ci
+        JOIN product_options AS o ON o.id = ci.option_id
+        WHERE ci.cart_id = ? AND o.product_id = ?
+        """,
+        (cart["id"], option["product_id"]),
+    ).fetchall()
+    product_units_in_cart = sum(
+        line["quantity"] * line["package_size"] for line in product_lines
+    )
+    requested_units = quantity * option["package_size"]
+    if product_units_in_cart + requested_units > option["stock_units"]:
+        return {
+            "error": f"Not enough stock for this product. Only "
+            f"{max(0, option['stock_units'] - product_units_in_cart)} units remain available.",
+        }, 409
+
+    if flavor_id is not None:
+        flavor_lines = db.execute(
+            """
+            SELECT ci.quantity, o.package_size
+            FROM cart_items AS ci
+            JOIN product_options AS o ON o.id = ci.option_id
+            WHERE ci.cart_id = ? AND o.product_id = ? AND ci.flavor_id = ?
+            """,
+            (cart["id"], option["product_id"], flavor_id),
+        ).fetchall()
+        flavor_units_in_cart = sum(
+            line["quantity"] * line["package_size"] for line in flavor_lines
+        )
+        if flavor_units_in_cart + requested_units > flavor_stock_units:
+            return {
+                "error": f"Not enough {flavor_name} stock. Only "
+                f"{max(0, flavor_stock_units - flavor_units_in_cart)} units remain available.",
+            }, 409
+
     existing_item = db.execute(
         """
         SELECT quantity FROM cart_items
@@ -226,6 +272,68 @@ def update_cart_item_quantity(cart_item_id):
 
     db = get_db()
     cart = _get_or_create_cart(g.current_user["id"])
+    item = db.execute(
+        """
+        SELECT ci.flavor_id, o.package_size, o.product_id, p.stock_units,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM product_flavors AS f WHERE f.product_id = p.id
+               ) THEN 1 ELSE 0 END AS product_has_flavors
+        FROM cart_items AS ci
+        JOIN product_options AS o ON o.id = ci.option_id
+        JOIN products AS p ON p.id = o.product_id
+        WHERE ci.cart_id = ? AND ci.id = ?
+        """,
+        (cart["id"], cart_item_id),
+    ).fetchone()
+    if item is None:
+        db.rollback()
+        return {"error": "That cart item could not be found."}, 404
+
+    product_lines = db.execute(
+        """
+        SELECT ci.id, ci.flavor_id, ci.quantity, o.package_size
+        FROM cart_items AS ci
+        JOIN product_options AS o ON o.id = ci.option_id
+        WHERE ci.cart_id = ? AND o.product_id = ?
+        """,
+        (cart["id"], item["product_id"]),
+    ).fetchall()
+    product_units_in_cart = sum(
+        line["quantity"] * line["package_size"]
+        for line in product_lines
+        if line["id"] != cart_item_id
+    )
+    requested_units = quantity * item["package_size"]
+    if product_units_in_cart + requested_units > item["stock_units"]:
+        db.rollback()
+        return {"error": "That quantity is higher than the product stock on hand."}, 409
+
+    if item["flavor_id"] is None and item["product_has_flavors"]:
+        db.rollback()
+        return {
+            "error": "This item needs a flavor selection. Remove it and add the flavor again."
+        }, 409
+
+    if item["flavor_id"] is not None:
+        flavor = db.execute(
+            "SELECT stock_units, name FROM product_flavors "
+            "WHERE id = ? AND product_id = ?",
+            (item["flavor_id"], item["product_id"]),
+        ).fetchone()
+        if flavor is None:
+            db.rollback()
+            return {"error": "That flavor is no longer available. Remove this item."}, 409
+        flavor_units_in_cart = sum(
+            line["quantity"] * line["package_size"]
+            for line in product_lines
+            if line["id"] != cart_item_id and line["flavor_id"] == item["flavor_id"]
+        )
+        if flavor_units_in_cart + requested_units > flavor["stock_units"]:
+            db.rollback()
+            return {
+                "error": f"That quantity is higher than the {flavor['name']} stock on hand."
+            }, 409
+
     result = db.execute(
         """
         UPDATE cart_items

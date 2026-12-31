@@ -75,12 +75,19 @@ def calculate_checkout_quote(
             p.name AS product_name,
             p.stock_units,
             p.is_active AS product_is_active,
-            c.is_active AS category_is_active
+            c.is_active AS category_is_active,
+            f.stock_units AS flavor_stock_units,
+            CASE WHEN EXISTS (
+                SELECT 1 FROM product_flavors AS available_flavor
+                WHERE available_flavor.product_id = p.id
+            ) THEN 1 ELSE 0 END AS product_has_flavors
         FROM carts AS ca
         JOIN cart_items AS ci ON ci.cart_id = ca.id
         JOIN product_options AS o ON o.id = ci.option_id
         JOIN products AS p ON p.id = o.product_id
         JOIN categories AS c ON c.id = p.category_id
+        LEFT JOIN product_flavors AS f
+          ON f.id = ci.flavor_id AND f.product_id = p.id
         WHERE ca.user_id = ?
         ORDER BY p.name COLLATE NOCASE, o.package_size, o.id
         """,
@@ -92,6 +99,7 @@ def calculate_checkout_quote(
 
     items = []
     product_demand = {}
+    flavor_demand = {}
     subtotal = 0
     for row in rows:
         if not (
@@ -106,6 +114,29 @@ def calculate_checkout_quote(
             )
 
         units_required = row["package_size"] * row["quantity"]
+        if row["flavor_id"] is None and row["product_has_flavors"]:
+            raise QuoteError(
+                f"Choose a current flavor for {row['product_name']}, or remove its old cart item.",
+                409,
+            )
+        if row["flavor_id"] is not None:
+            if row["flavor_stock_units"] is None:
+                raise QuoteError(
+                    f"The selected flavor for {row['product_name']} is no longer available. "
+                    "Remove it from your cart.",
+                    409,
+                )
+            flavor = flavor_demand.setdefault(
+                row["flavor_id"],
+                {
+                    "product_name": row["product_name"],
+                    "flavor_name": row["flavor_name"],
+                    "units_required": 0,
+                    "stock_units": row["flavor_stock_units"],
+                },
+            )
+            flavor["units_required"] += units_required
+
         demand = product_demand.setdefault(
             row["product_id"],
             {
@@ -137,6 +168,15 @@ def calculate_checkout_quote(
                 "line_subtotal": line_subtotal,
             }
         )
+
+    for demand in flavor_demand.values():
+        if demand["units_required"] > demand["stock_units"]:
+            raise QuoteError(
+                f"Not enough stock for {demand['product_name']} — {demand['flavor_name']}: "
+                f"the cart needs {demand['units_required']} units, but only "
+                f"{demand['stock_units']} are available.",
+                409,
+            )
 
     for demand in product_demand.values():
         if demand["units_required"] > demand["stock_units"]:

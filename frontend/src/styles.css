@@ -3711,6 +3711,16 @@ h3 {
   box-shadow: 0 0 0 1px var(--brand);
 }
 
+.shopping-flavor-card--unavailable {
+  background: var(--surface-soft);
+}
+
+.shopping-flavor-card--unavailable:hover {
+  transform: none;
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
 .shopping-flavor-select {
   position: relative;
   width: 100%;
@@ -3795,6 +3805,15 @@ h3 {
 .shopping-flavor-copy small {
   color: var(--muted);
   font-size: 0.71rem;
+}
+
+.shopping-flavor-status {
+  color: var(--success) !important;
+  font-weight: 650;
+}
+
+.shopping-flavor-status--unavailable {
+  color: var(--danger) !important;
 }
 
 .shopping-flavor-current {

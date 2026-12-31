@@ -36,6 +36,7 @@ function createFlavorDraft() {
     clientKey: `flavor-${Math.random().toString(36).slice(2)}`,
     name: "",
     image_url: null,
+    stock_units: 0,
   };
 }
 
@@ -159,6 +160,13 @@ export default function CatalogAdminPage() {
   const outOfStockCount = catalog.products.filter(
     (product) => product.is_active && product.stock_units === 0,
   ).length;
+  const allocatedFlavorStock = (draft?.flavors ?? []).reduce(
+    (total, flavor) => total + (Number(flavor.stock_units) || 0),
+    0,
+  );
+  const flavorStockDifference = Number(draft?.stock_units ?? 0) - allocatedFlavorStock;
+  const flavorStockBalanced =
+    !draft || draft.flavors.length === 0 || flavorStockDifference === 0;
 
   const filteredProducts = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -549,6 +557,16 @@ export default function CatalogAdminPage() {
       setFormError("Add at least one package option before saving.");
       return;
     }
+    const flavorStockTotal = draft.flavors.reduce(
+      (total, flavor) => total + Number(flavor.stock_units),
+      0,
+    );
+    if (draft.flavors.length > 0 && flavorStockTotal !== Number(draft.stock_units)) {
+      setFormError(
+        `Flavor stock totals ${flavorStockTotal} units, but product stock is ${Number(draft.stock_units)}. Adjust the quantities so they match before saving.`,
+      );
+      return;
+    }
 
     const product = {
       name: draft.name.trim(),
@@ -561,7 +579,11 @@ export default function CatalogAdminPage() {
       image_position_x: Number(draft.image_position_x),
       image_position_y: Number(draft.image_position_y),
       image_zoom: Number(draft.image_zoom),
-      flavors: draft.flavors.map(({ id, name }) => ({ id, name: name.trim() })),
+      flavors: draft.flavors.map(({ id, name, stock_units }) => ({
+        id,
+        name: name.trim(),
+        stock_units: Number(stock_units),
+      })),
       options: draft.options.map(
         ({ id, name, package_size, price, is_active }) => ({
           id,
@@ -1239,7 +1261,9 @@ export default function CatalogAdminPage() {
                   )}
                 </div>
                 <label className="admin-form-field">
-                  <span>Stock on hand</span>
+                  <span>
+                    {draft.flavors.length > 0 ? "Total stock on hand" : "Stock on hand"}
+                  </span>
                   <span className="admin-number-input-wrap">
                     <input
                       type="number"
@@ -1253,6 +1277,11 @@ export default function CatalogAdminPage() {
                     />
                     <span>units</span>
                   </span>
+                  {draft.flavors.length > 0 && (
+                    <small className="admin-flavor-stock-help">
+                      Must equal the total quantity assigned to the flavors below.
+                    </small>
+                  )}
                 </label>
                 <label className="admin-form-field admin-form-field--wide">
                   <span>Description <small>Optional</small></span>
@@ -1430,8 +1459,8 @@ export default function CatalogAdminPage() {
                       <p className="admin-panel__eyebrow">Product variations</p>
                       <h3 id="admin-flavor-editor-title">Flavors</h3>
                       <p>
-                        Add as many as you need. Every flavor has its own name and
-                        image; the main product image above stays on the catalog card.
+                        Add as many as you need. Each flavor has its own image and
+                        bottle or can count. Their total must match the stock on hand.
                       </p>
                     </div>
                     <button
@@ -1443,6 +1472,25 @@ export default function CatalogAdminPage() {
                       <span aria-hidden="true">＋</span> Add flavor
                     </button>
                   </div>
+                  {draft.flavors.length > 0 && (
+                    <div
+                      className={`admin-flavor-stock-summary${flavorStockDifference === 0 ? " admin-flavor-stock-summary--balanced" : " admin-flavor-stock-summary--mismatch"}`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <span>
+                        Allocated <strong>{allocatedFlavorStock}</strong> of{" "}
+                        <strong>{Number(draft.stock_units) || 0}</strong> units
+                      </span>
+                      <strong>
+                        {flavorStockDifference === 0
+                          ? "Stock matches"
+                          : flavorStockDifference > 0
+                            ? `${flavorStockDifference} more to allocate`
+                            : `${Math.abs(flavorStockDifference)} over stock`}
+                      </strong>
+                    </div>
+                  )}
                   {draft.flavors.length === 0 ? (
                     <div className="admin-flavor-empty">
                       No flavors added yet. Add a flavor to create its image upload
@@ -1460,24 +1508,47 @@ export default function CatalogAdminPage() {
                           <fieldset className="admin-flavor-card" key={flavor.clientKey}>
                             <legend>Flavor {index + 1}</legend>
                             <div className="admin-flavor-card__body">
-                              <label className="admin-form-field">
-                                <span>Flavor name</span>
-                                <input
-                                  type="text"
-                                  value={flavor.name}
-                                  onChange={(event) =>
-                                    updateFlavor(
-                                      flavor.clientKey,
-                                      "name",
-                                      event.target.value,
-                                    )
-                                  }
-                                  placeholder="e.g. Apple, Peach, Original"
-                                  maxLength={80}
-                                  required
-                                  disabled={isSaving}
-                                />
-                              </label>
+                              <div className="admin-flavor-fields">
+                                <label className="admin-form-field">
+                                  <span>Flavor name</span>
+                                  <input
+                                    type="text"
+                                    value={flavor.name}
+                                    onChange={(event) =>
+                                      updateFlavor(
+                                        flavor.clientKey,
+                                        "name",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="e.g. Apple, Peach, Original"
+                                    maxLength={80}
+                                    required
+                                    disabled={isSaving}
+                                  />
+                                </label>
+                                <label className="admin-form-field">
+                                  <span>Bottles or cans in stock</span>
+                                  <span className="admin-number-input-wrap">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="1"
+                                      value={flavor.stock_units}
+                                      onChange={(event) =>
+                                        updateFlavor(
+                                          flavor.clientKey,
+                                          "stock_units",
+                                          event.target.value,
+                                        )
+                                      }
+                                      required
+                                      disabled={isSaving}
+                                    />
+                                    <span>units</span>
+                                  </span>
+                                </label>
+                              </div>
                               <div className="admin-flavor-image-field">
                                 <span className="admin-flavor-image-field__label">
                                   Flavor image <small>Required</small>
@@ -1744,6 +1815,7 @@ export default function CatalogAdminPage() {
                     isSaving ||
                     isRemovingProduct ||
                     isCreatingCategory ||
+                    !flavorStockBalanced ||
                     catalog.categories.length === 0
                   }
                 >
