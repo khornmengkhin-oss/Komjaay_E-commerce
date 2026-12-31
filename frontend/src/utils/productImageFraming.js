@@ -15,10 +15,12 @@ export function getProductImageFraming(product) {
 
 export function getProductImageFramingStyle(product) {
   const { x, y, zoom } = getProductImageFraming(product);
+  const translationX = ((50 - x) * (zoom - 100)) / 100;
+  const translationY = ((50 - y) * (zoom - 100)) / 100;
 
   return {
     objectFit: product?.image_url ? "cover" : "contain",
     objectPosition: `${x}% ${y}%`,
-    transform: `scale(${zoom / 100})`,
+    transform: `translate(${translationX}%, ${translationY}%) scale(${zoom / 100})`,
   };
 }
