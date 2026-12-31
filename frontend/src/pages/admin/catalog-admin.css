@@ -1,5 +1,4 @@
 .catalog-page.admin-catalog-page {
-  width: min(1320px, calc(100% - 48px));
   padding-top: 28px;
 }
 
@@ -902,7 +901,6 @@
 
 @media (max-width: 680px) {
   .catalog-page.admin-catalog-page {
-    width: calc(100% - 32px);
     padding-top: 12px;
   }
 
