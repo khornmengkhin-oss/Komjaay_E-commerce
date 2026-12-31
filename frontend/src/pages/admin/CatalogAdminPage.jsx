@@ -968,18 +968,6 @@ export default function CatalogAdminPage() {
                                 )}
                                 <div>
                                   <strong>{product.name}</strong>
-                                  <span>{product.category}</span>
-                                  {product.flavors?.length > 0 ? (
-                                    <span>
-                                      {product.flavors
-                                        .map((flavor) => flavor.name)
-                                        .join(" · ")}
-                                    </span>
-                                  ) : product.flavor_name ? (
-                                    <span>
-                                      {product.family_name} · {product.flavor_name}
-                                    </span>
-                                  ) : null}
                                 </div>
                               </div>
                             </td>
