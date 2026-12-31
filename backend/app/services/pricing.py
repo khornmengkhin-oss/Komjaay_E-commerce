@@ -1,5 +1,7 @@
 """Checkout quote calculation using current cart, catalog, stock, and area data."""
 
+from decimal import Decimal, ROUND_HALF_UP
+
 from ..db import get_db
 
 MAX_SQLITE_INTEGER = 2**63 - 1
@@ -12,6 +14,52 @@ class QuoteError(ValueError):
     def __init__(self, message, status_code=400):
         super().__init__(message)
         self.status_code = status_code
+
+
+def get_quantity_discount_percentages(user_id, option_quantities):
+    """Return the highest eligible tier per option for an approved business."""
+    if not option_quantities:
+        return {}
+
+    approved_application = get_db().execute(
+        "SELECT 1 FROM business_applications AS application "
+        "JOIN users AS customer ON customer.id = application.customer_id "
+        "WHERE application.customer_id = ? AND application.status = 'Approved' "
+        "AND customer.role = 'customer' AND customer.is_active = 1 LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if approved_application is None:
+        return {}
+
+    option_ids = list(option_quantities)
+    placeholders = ", ".join("?" for _ in option_ids)
+    tiers = get_db().execute(
+        "SELECT option_id, min_quantity, discount_percent "
+        f"FROM discount_tiers WHERE option_id IN ({placeholders}) "
+        "ORDER BY min_quantity DESC, id DESC",
+        option_ids,
+    ).fetchall()
+
+    eligible_discounts = {}
+    for tier in tiers:
+        option_id = tier["option_id"]
+        if (
+            option_id not in eligible_discounts
+            and option_quantities[option_id] >= tier["min_quantity"]
+        ):
+            eligible_discounts[option_id] = tier["discount_percent"]
+    return eligible_discounts
+
+
+def calculate_line_discount(line_subtotal, discount_percent):
+    """Round a line's percentage discount half up to the currency unit."""
+    return int(
+        (
+            Decimal(line_subtotal)
+            * Decimal(str(discount_percent))
+            / Decimal(100)
+        ).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    )
 
 
 def calculate_checkout_quote(
@@ -97,10 +145,19 @@ def calculate_checkout_quote(
     if not rows:
         raise QuoteError("Your cart is empty.", 409)
 
+    option_quantities = {}
+    for row in rows:
+        option_quantities[row["option_id"]] = (
+            option_quantities.get(row["option_id"], 0) + row["quantity"]
+        )
+
+    eligible_discounts = get_quantity_discount_percentages(user_id, option_quantities)
+
     items = []
     product_demand = {}
     flavor_demand = {}
     subtotal = 0
+    discount_total = 0
     for row in rows:
         if not (
             row["option_is_active"]
@@ -152,6 +209,14 @@ def calculate_checkout_quote(
         if line_subtotal > MAX_SQLITE_INTEGER or subtotal > MAX_SQLITE_INTEGER:
             raise QuoteError("The cart total is too large to quote.", 409)
 
+        discount_percent = eligible_discounts.get(row["option_id"], 0)
+        line_discount_amount = calculate_line_discount(
+            line_subtotal, discount_percent
+        )
+        discount_total += line_discount_amount
+        if discount_total > MAX_SQLITE_INTEGER:
+            raise QuoteError("The cart discount is too large to quote.", 409)
+
         items.append(
             {
                 "option_id": row["option_id"],
@@ -166,6 +231,9 @@ def calculate_checkout_quote(
                 "quantity": row["quantity"],
                 "units_required": units_required,
                 "line_subtotal": line_subtotal,
+                "discount_percent": discount_percent,
+                "discount_amount": line_discount_amount,
+                "line_total": line_subtotal - line_discount_amount,
             }
         )
 
@@ -187,7 +255,7 @@ def calculate_checkout_quote(
                 409,
             )
 
-    total = subtotal + delivery_fee
+    total = subtotal - discount_total + delivery_fee
     if total > MAX_SQLITE_INTEGER:
         raise QuoteError("The cart total is too large to quote.", 409)
 
@@ -195,6 +263,7 @@ def calculate_checkout_quote(
         "fulfillment_method": fulfillment_method,
         "items": items,
         "subtotal": subtotal,
+        "discount_total": discount_total,
         "delivery_fee": delivery_fee,
         "total": total,
         "delivery_area": (

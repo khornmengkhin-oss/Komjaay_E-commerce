@@ -4,11 +4,22 @@ import json
 import uuid
 
 from ..db import get_db
+from .notifications import create_notification, notify_admins
 from .pricing import QuoteError, calculate_checkout_quote
 
 MAX_CHECKOUT_KEY_LENGTH = 128
 MAX_CANCELLATION_REASON_LENGTH = 500
 QUOTE_FIELDS = (
+    "fulfillment_method",
+    "items",
+    "subtotal",
+    "discount_total",
+    "delivery_fee",
+    "total",
+    "delivery_area",
+    "delivery_address",
+)
+QUOTE_INPUT_FIELDS = (
     "fulfillment_method",
     "items",
     "subtotal",
@@ -50,7 +61,7 @@ def _order_to_dict(order_id, include_customer=False):
             orders.id, orders.user_id, orders.order_number, orders.status,
             orders.fulfillment_method, orders.delivery_area_id,
             orders.delivery_area_name, orders.delivery_address,
-            orders.subtotal, orders.delivery_fee, orders.total,
+            orders.subtotal, orders.discount_total, orders.delivery_fee, orders.total,
             orders.created_at, orders.cancellation_reason,
             users.login_name AS customer_login_name
         FROM orders
@@ -67,7 +78,8 @@ def _order_to_dict(order_id, include_customer=False):
         SELECT
             product_id, product_name, option_id, option_name,
             flavor_id, flavor_name, flavor_image_url,
-            package_size, unit_price, quantity, line_subtotal
+            package_size, unit_price, quantity, line_subtotal,
+            discount_percent, discount_amount
         FROM order_items
         WHERE order_id = ?
         ORDER BY id
@@ -100,10 +112,14 @@ def _order_to_dict(order_id, include_customer=False):
                 "quantity": item["quantity"],
                 "units_required": item["package_size"] * item["quantity"],
                 "line_subtotal": item["line_subtotal"],
+                "discount_percent": item["discount_percent"],
+                "discount_amount": item["discount_amount"],
+                "line_total": item["line_subtotal"] - item["discount_amount"],
             }
             for item in items
         ],
         "subtotal": row["subtotal"],
+        "discount_total": row["discount_total"],
         "delivery_fee": row["delivery_fee"],
         "total": row["total"],
         "created_at": row["created_at"],
@@ -154,7 +170,8 @@ def update_admin_order_status(order_id, requested_status):
     db.execute("BEGIN IMMEDIATE")
     try:
         row = db.execute(
-            "SELECT status, fulfillment_method FROM orders WHERE id = ?",
+            "SELECT status, fulfillment_method, user_id, order_number "
+            "FROM orders WHERE id = ?",
             (order_id,),
         ).fetchone()
         if row is None:
@@ -187,6 +204,11 @@ def update_admin_order_status(order_id, requested_status):
         order = _order_to_dict(order_id, include_customer=True)
         if order is None:
             raise OrderStatusError("Order not found.", 404)
+        create_notification(
+            row["user_id"],
+            f"Your order {row['order_number']} is now {next_status}.",
+            order_id=order_id,
+        )
         db.commit()
         return order
     except Exception:
@@ -199,7 +221,7 @@ def _cancel_order(order_id, allowed_statuses, user_id=None, reason=None):
     db = get_db()
     db.execute("BEGIN IMMEDIATE")
     try:
-        query = "SELECT status FROM orders WHERE id = ?"
+        query = "SELECT status, user_id, order_number FROM orders WHERE id = ?"
         parameters = [order_id]
         if user_id is not None:
             query += " AND user_id = ?"
@@ -280,6 +302,16 @@ def _cancel_order(order_id, allowed_statuses, user_id=None, reason=None):
         order = _order_to_dict(order_id, include_customer=user_id is None)
         if order is None:
             raise OrderStatusError("Order not found.", 404)
+        create_notification(
+            row["user_id"],
+            f"Your order {row['order_number']} was cancelled.",
+            order_id=order_id,
+        )
+        if user_id is not None:
+            notify_admins(
+                f"A customer cancelled order {row['order_number']}.",
+                order_id=order_id,
+            )
         db.commit()
         return order
     except Exception:
@@ -309,7 +341,7 @@ def cancel_admin_order(order_id, reason):
 def _validated_quote_inputs(submitted_quote):
     """Extract only customer choices needed to calculate a fresh quote."""
     if not isinstance(submitted_quote, dict) or any(
-        field not in submitted_quote for field in QUOTE_FIELDS
+        field not in submitted_quote for field in QUOTE_INPUT_FIELDS
     ):
         raise QuoteError("Submit the complete quote returned by /orders/quote.")
     if not isinstance(submitted_quote["items"], list):
@@ -432,17 +464,18 @@ def create_order(user_id, checkout_key, submitted_quote):
                 )
 
         delivery_area = current_quote["delivery_area"]
+        order_number = f"ORD-{uuid.uuid4().hex.upper()}"
         order_result = db.execute(
             """
             INSERT INTO orders (
                 order_number, user_id, checkout_key, fulfillment_method,
                 delivery_area_id, delivery_area_name, delivery_address,
-                subtotal, delivery_fee, total
+                subtotal, discount_total, delivery_fee, total
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                f"ORD-{uuid.uuid4().hex.upper()}",
+                order_number,
                 user_id,
                 checkout_key,
                 current_quote["fulfillment_method"],
@@ -450,6 +483,7 @@ def create_order(user_id, checkout_key, submitted_quote):
                 delivery_area["name"] if delivery_area is not None else None,
                 current_quote["delivery_address"],
                 current_quote["subtotal"],
+                current_quote["discount_total"],
                 current_quote["delivery_fee"],
                 current_quote["total"],
             ),
@@ -462,9 +496,10 @@ def create_order(user_id, checkout_key, submitted_quote):
                 INSERT INTO order_items (
                     order_id, product_id, product_name, option_id, option_name,
                     flavor_id, flavor_name, flavor_image_url,
-                    package_size, unit_price, quantity, line_subtotal
+                    package_size, unit_price, quantity, line_subtotal,
+                    discount_percent, discount_amount
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     order_id,
@@ -479,6 +514,8 @@ def create_order(user_id, checkout_key, submitted_quote):
                     item["unit_price"],
                     item["quantity"],
                     item["line_subtotal"],
+                    item["discount_percent"],
+                    item["discount_amount"],
                 ),
             )
 
@@ -493,6 +530,15 @@ def create_order(user_id, checkout_key, submitted_quote):
         order = _order_to_dict(order_id)
         if order is None:
             raise RuntimeError("The new order could not be loaded.")
+        create_notification(
+            user_id,
+            f"Your order {order_number} was placed and is awaiting confirmation.",
+            order_id=order_id,
+        )
+        notify_admins(
+            f"New order {order_number} was placed.",
+            order_id=order_id,
+        )
         db.commit()
         return {"kind": "order", "order": order, "replayed": False}
     except Exception:

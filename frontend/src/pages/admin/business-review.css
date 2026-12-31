@@ -26,6 +26,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: #fff;
+  scroll-margin-top: 132px;
 }
 
 .business-review-card__header {

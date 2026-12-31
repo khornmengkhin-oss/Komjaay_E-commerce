@@ -61,6 +61,12 @@ export default function BusinessReviewPage() {
     };
   }, [loadAttempt]);
 
+  useEffect(() => {
+    if (isLoading || !window.location.hash) return;
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    document.getElementById(targetId)?.scrollIntoView({ block: "start" });
+  }, [applications, isLoading]);
+
   function updateReason(applicationId, value) {
     setReasons((current) => ({ ...current, [applicationId]: value }));
     setActionError("");
@@ -135,7 +141,9 @@ export default function BusinessReviewPage() {
       </section>
 
       <nav className="admin-section-nav" aria-label="Administrator settings">
+        <a href="/notifications">Notifications</a>
         <a href="/admin/catalog">Catalog</a>
+        <a href="/admin/discount-tiers">Quantity discounts</a>
         <a href="/admin/delivery-areas">Delivery areas</a>
         <a href="/admin/orders">Orders</a>
         <a href="/admin/business-applications" aria-current="page">
@@ -197,7 +205,11 @@ export default function BusinessReviewPage() {
               const isBusy = savingApplicationId !== null;
 
               return (
-                <article className="business-review-card" key={application.id}>
+                <article
+                  className="business-review-card"
+                  id={`application-${application.id}`}
+                  key={application.id}
+                >
                   <header className="business-review-card__header">
                     <div>
                       <p className="business-review-card__eyebrow">

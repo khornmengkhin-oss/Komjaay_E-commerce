@@ -194,7 +194,9 @@ export default function DeliveryAreasPage() {
       </section>
 
       <nav className="admin-section-nav" aria-label="Administrator settings">
+        <a href="/notifications">Notifications</a>
         <a href="/admin/catalog">Catalog</a>
+        <a href="/admin/discount-tiers">Quantity discounts</a>
         <a href="/admin/delivery-areas" aria-current="page">
           Delivery areas
         </a>
@@ -395,6 +397,7 @@ export default function DeliveryAreasPage() {
               <label className="admin-switch">
                 <input
                   type="checkbox"
+                  role="switch"
                   aria-label="Active at checkout"
                   checked={draft.is_active}
                   onChange={(event) => updateField("is_active", event.target.checked)}

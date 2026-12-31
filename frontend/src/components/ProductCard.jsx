@@ -1,10 +1,9 @@
 import {
   formatPrice,
-  getProductImageSource,
   getProductUnitPrice,
   shortenDescription,
 } from "../utils/productPresentation.js";
-import { getProductImageFramingStyle } from "../utils/productImageFraming.js";
+import ProductImage from "./ProductImage.jsx";
 
 export default function ProductCard({ product }) {
   const unitPrice = getProductUnitPrice(product.options);
@@ -16,17 +15,7 @@ export default function ProductCard({ product }) {
       href={`/products/${product.id}`}
       aria-label={`View ${product.name} and its package options`}
     >
-      <div className="product-image" aria-hidden="true">
-        <img
-          src={getProductImageSource(product)}
-          alt=""
-          width="512"
-          height="768"
-          loading="lazy"
-          decoding="async"
-          style={getProductImageFramingStyle(product)}
-        />
-      </div>
+      <ProductImage product={product} />
 
       <div className="product-card__body">
         <h3>{product.name}</h3>

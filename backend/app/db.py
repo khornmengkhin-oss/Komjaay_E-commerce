@@ -15,12 +15,16 @@ def get_db():
         g.db.execute("PRAGMA foreign_keys = ON")
         _ensure_product_image_column(g.db)
         _ensure_product_image_position_columns(g.db)
+        _ensure_catalog_hidden_column(g.db)
         _ensure_product_flavor_columns(g.db)
         _ensure_product_flavors_table(g.db)
         _ensure_cart_item_flavor_columns(g.db)
         _ensure_order_item_flavor_columns(g.db)
         _ensure_order_cancellation_column(g.db)
         _ensure_business_applications_table(g.db)
+        _ensure_discount_tiers_table(g.db)
+        _ensure_order_discount_columns(g.db)
+        _ensure_notifications_table(g.db)
 
     return g.db
 
@@ -80,6 +84,43 @@ def _ensure_product_image_position_columns(connection):
     connection.commit()
 
 
+def _ensure_catalog_hidden_column(connection):
+    """Hide legacy catalog entries while preserving historical order records."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if table is None:
+        return
+
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(products)").fetchall()
+    }
+    if "is_catalog_hidden" not in columns and "is_seed_demo" in columns:
+        connection.execute(
+            "ALTER TABLE products RENAME COLUMN is_seed_demo TO is_catalog_hidden"
+        )
+        connection.commit()
+    elif "is_catalog_hidden" not in columns:
+        connection.execute(
+            "ALTER TABLE products ADD COLUMN is_catalog_hidden INTEGER NOT NULL "
+            "DEFAULT 0 CHECK (is_catalog_hidden IN (0, 1))"
+        )
+        connection.execute(
+            """
+            UPDATE products
+            SET is_catalog_hidden = 1
+            WHERE (name = 'Cola' AND category_id = (
+                       SELECT id FROM categories WHERE name = 'Soft drinks'
+                   ))
+               OR (name = 'Water' AND category_id = (
+                       SELECT id FROM categories WHERE name = 'Water'
+                   ))
+            """
+        )
+        connection.commit()
+
+
 def _ensure_product_flavor_columns(connection):
     """Add optional family and flavor labels to earlier product tables."""
     table = connection.execute(
@@ -127,6 +168,9 @@ def _ensure_product_flavors_table(connection):
             image_url TEXT NOT NULL,
             stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
             sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+            image_position_x INTEGER NOT NULL DEFAULT 50 CHECK (image_position_x BETWEEN 0 AND 100),
+            image_position_y INTEGER NOT NULL DEFAULT 50 CHECK (image_position_y BETWEEN 0 AND 100),
+            image_zoom INTEGER NOT NULL DEFAULT 100 CHECK (image_zoom BETWEEN 100 AND 200),
             FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
         )
         """
@@ -175,6 +219,17 @@ def _ensure_product_flavors_table(connection):
                     (base_stock + (index < remainder), flavor["id"]),
                 )
 
+    framing_columns = (
+        ("image_position_x", "INTEGER NOT NULL DEFAULT 50 CHECK (image_position_x BETWEEN 0 AND 100)"),
+        ("image_position_y", "INTEGER NOT NULL DEFAULT 50 CHECK (image_position_y BETWEEN 0 AND 100)"),
+        ("image_zoom", "INTEGER NOT NULL DEFAULT 100 CHECK (image_zoom BETWEEN 100 AND 200)"),
+    )
+    for column_name, definition in framing_columns:
+        if column_name not in columns:
+            connection.execute(
+                f"ALTER TABLE product_flavors ADD COLUMN {column_name} {definition}"
+            )
+
     flavor_table = connection.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' "
         "AND name = 'product_flavors'"
@@ -212,6 +267,9 @@ def _ensure_product_flavors_table(connection):
                 image_url TEXT NOT NULL,
                 stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
                 sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+                image_position_x INTEGER NOT NULL DEFAULT 50 CHECK (image_position_x BETWEEN 0 AND 100),
+                image_position_y INTEGER NOT NULL DEFAULT 50 CHECK (image_position_y BETWEEN 0 AND 100),
+                image_zoom INTEGER NOT NULL DEFAULT 100 CHECK (image_zoom BETWEEN 100 AND 200),
                 FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
             )
             """
@@ -219,8 +277,10 @@ def _ensure_product_flavors_table(connection):
         connection.execute(
             """
             INSERT INTO product_flavors_with_sequence
-                (id, product_id, name, image_url, stock_units, sort_order)
-            SELECT id, product_id, name, image_url, stock_units, sort_order
+                (id, product_id, name, image_url, stock_units, sort_order,
+                 image_position_x, image_position_y, image_zoom)
+            SELECT id, product_id, name, image_url, stock_units, sort_order,
+                   image_position_x, image_position_y, image_zoom
             FROM product_flavors
             """
         )
@@ -259,13 +319,46 @@ def _ensure_cart_item_flavor_columns(connection):
         row["name"]
         for row in connection.execute("PRAGMA table_info(cart_items)").fetchall()
     }
-    required_columns = {"flavor_id", "flavor_name", "flavor_image_url"}
+    required_columns = {
+        "flavor_id",
+        "flavor_name",
+        "flavor_image_url",
+        "flavor_image_position_x",
+        "flavor_image_position_y",
+        "flavor_image_zoom",
+    }
     if not required_columns.issubset(columns):
         flavor_id = "flavor_id" if "flavor_id" in columns else "NULL"
         flavor_name = "flavor_name" if "flavor_name" in columns else "NULL"
         flavor_image_url = (
             "flavor_image_url" if "flavor_image_url" in columns else "NULL"
         )
+        flavor_image_position_x = "50"
+        flavor_image_position_y = "50"
+        flavor_image_zoom = "100"
+        if "flavor_id" in columns:
+            snapshot_match = (
+                "WHERE product_flavors.id = cart_items.flavor_id "
+                "AND product_flavors.image_url = cart_items.flavor_image_url"
+            )
+            flavor_image_position_x = (
+                f"COALESCE((SELECT image_position_x FROM product_flavors "
+                f"{snapshot_match}), 50)"
+            )
+            flavor_image_position_y = (
+                f"COALESCE((SELECT image_position_y FROM product_flavors "
+                f"{snapshot_match}), 50)"
+            )
+            flavor_image_zoom = (
+                f"COALESCE((SELECT image_zoom FROM product_flavors "
+                f"{snapshot_match}), 100)"
+            )
+        if "flavor_image_position_x" in columns:
+            flavor_image_position_x = "flavor_image_position_x"
+        if "flavor_image_position_y" in columns:
+            flavor_image_position_y = "flavor_image_position_y"
+        if "flavor_image_zoom" in columns:
+            flavor_image_zoom = "flavor_image_zoom"
         connection.execute("BEGIN IMMEDIATE")
         try:
             connection.execute(
@@ -277,6 +370,12 @@ def _ensure_cart_item_flavor_columns(connection):
                     flavor_id INTEGER,
                     flavor_name TEXT,
                     flavor_image_url TEXT,
+                    flavor_image_position_x INTEGER NOT NULL DEFAULT 50
+                        CHECK (flavor_image_position_x BETWEEN 0 AND 100),
+                    flavor_image_position_y INTEGER NOT NULL DEFAULT 50
+                        CHECK (flavor_image_position_y BETWEEN 0 AND 100),
+                    flavor_image_zoom INTEGER NOT NULL DEFAULT 100
+                        CHECK (flavor_image_zoom BETWEEN 100 AND 200),
                     quantity INTEGER NOT NULL CHECK (quantity > 0),
                     FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE,
                     FOREIGN KEY (option_id) REFERENCES product_options(id) ON DELETE RESTRICT
@@ -287,9 +386,11 @@ def _ensure_cart_item_flavor_columns(connection):
                 f"""
                 INSERT INTO cart_items_with_flavors
                     (id, cart_id, option_id, flavor_id, flavor_name,
-                     flavor_image_url, quantity)
+                     flavor_image_url, flavor_image_position_x,
+                     flavor_image_position_y, flavor_image_zoom, quantity)
                 SELECT id, cart_id, option_id, {flavor_id}, {flavor_name},
-                       {flavor_image_url}, quantity
+                       {flavor_image_url}, {flavor_image_position_x},
+                       {flavor_image_position_y}, {flavor_image_zoom}, quantity
                 FROM cart_items
                 """
             )
@@ -306,7 +407,15 @@ def _ensure_cart_item_flavor_columns(connection):
         "SELECT sql FROM sqlite_master WHERE type = 'index' "
         "AND name = 'idx_cart_items_cart_option_flavor'"
     ).fetchone()
-    if existing_index and "flavor_name" not in existing_index["sql"]:
+    if existing_index and not all(
+        column in existing_index["sql"]
+        for column in (
+            "flavor_name",
+            "flavor_image_position_x",
+            "flavor_image_position_y",
+            "flavor_image_zoom",
+        )
+    ):
         connection.execute("DROP INDEX idx_cart_items_cart_option_flavor")
 
     connection.execute(
@@ -317,7 +426,10 @@ def _ensure_cart_item_flavor_columns(connection):
             option_id,
             COALESCE(flavor_id, 0),
             COALESCE(flavor_name, ''),
-            COALESCE(flavor_image_url, '')
+            COALESCE(flavor_image_url, ''),
+            flavor_image_position_x,
+            flavor_image_position_y,
+            flavor_image_zoom
         )
         """
     )
@@ -478,6 +590,109 @@ def _ensure_business_applications_table(connection):
         "CREATE UNIQUE INDEX IF NOT EXISTS "
         "idx_business_applications_one_pending_per_customer "
         "ON business_applications(customer_id) WHERE status = 'Pending'"
+    )
+    connection.commit()
+
+
+def _ensure_discount_tiers_table(connection):
+    """Create package-specific quantity discounts for existing databases."""
+    options_table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'product_options'"
+    ).fetchone()
+    if options_table is None:
+        return
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS discount_tiers (
+            id INTEGER PRIMARY KEY,
+            option_id INTEGER NOT NULL,
+            min_quantity INTEGER NOT NULL CHECK (min_quantity > 0),
+            discount_percent REAL NOT NULL
+                CHECK (discount_percent > 0 AND discount_percent <= 100),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (option_id, min_quantity),
+            FOREIGN KEY (option_id) REFERENCES product_options(id)
+                ON DELETE CASCADE
+        )
+        """
+    )
+    connection.commit()
+
+
+def _ensure_order_discount_columns(connection):
+    """Add saved discount amounts to orders created before quantity pricing."""
+    additions = {
+        "orders": {
+            "discount_total": (
+                "INTEGER NOT NULL DEFAULT 0 CHECK (discount_total >= 0)"
+            ),
+        },
+        "order_items": {
+            "discount_percent": (
+                "REAL NOT NULL DEFAULT 0 "
+                "CHECK (discount_percent >= 0 AND discount_percent <= 100)"
+            ),
+            "discount_amount": (
+                "INTEGER NOT NULL DEFAULT 0 CHECK (discount_amount >= 0)"
+            ),
+        },
+    }
+
+    for table_name, table_additions in additions.items():
+        table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table_name,),
+        ).fetchone()
+        if table is None:
+            continue
+
+        columns = {
+            row["name"]
+            for row in connection.execute(f"PRAGMA table_info({table_name})").fetchall()
+        }
+        for column_name, column_definition in table_additions.items():
+            if column_name not in columns:
+                connection.execute(
+                    f"ALTER TABLE {table_name} ADD COLUMN "
+                    f"{column_name} {column_definition}"
+                )
+
+    connection.commit()
+
+
+def _ensure_notifications_table(connection):
+    """Create account notifications for databases initialized before notices."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY,
+            recipient_id INTEGER NOT NULL,
+            message TEXT NOT NULL,
+            is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+            read_at TEXT,
+            order_id INTEGER,
+            business_application_id INTEGER,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (
+                (order_id IS NOT NULL AND business_application_id IS NULL)
+                OR (order_id IS NULL AND business_application_id IS NOT NULL)
+            ),
+            FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+            FOREIGN KEY (business_application_id)
+                REFERENCES business_applications(id) ON DELETE CASCADE
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created "
+        "ON notifications(recipient_id, created_at DESC, id DESC)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_recipient_unread "
+        "ON notifications(recipient_id, is_read, created_at DESC, id DESC)"
     )
     connection.commit()
 

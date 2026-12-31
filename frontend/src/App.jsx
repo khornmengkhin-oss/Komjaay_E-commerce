@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentUser, signOut } from "./api/client.js";
 import BusinessReviewPage from "./pages/admin/BusinessReviewPage.jsx";
 import CatalogAdminPage from "./pages/admin/CatalogAdminPage.jsx";
+import DiscountTiersPage from "./pages/admin/DiscountTiersPage.jsx";
 import DeliveryAreasPage from "./pages/admin/DeliveryAreasPage.jsx";
 import OrdersAdminPage from "./pages/admin/OrdersAdminPage.jsx";
 import SignIn from "./pages/auth/SignIn.jsx";
@@ -10,6 +11,7 @@ import BusinessApplicationPage from "./pages/customer/BusinessApplicationPage.js
 import Checkout from "./pages/customer/Checkout.jsx";
 import Catalog from "./pages/customer/Catalog.jsx";
 import MyOrders from "./pages/customer/MyOrders.jsx";
+import NotificationsPage from "./pages/NotificationsPage.jsx";
 import ShoppingPage from "./pages/customer/ShoppingPage.jsx";
 
 export default function App() {
@@ -114,6 +116,15 @@ export default function App() {
     ) : (
       <MyOrders isAuthenticated={Boolean(user)} />
     );
+  } else if (path === "/notifications") {
+    page = isCheckingSession ? (
+      <main className="route-state" role="status">
+        <span className="loading-dot" aria-hidden="true" />
+        Loading your notifications…
+      </main>
+    ) : (
+      <NotificationsPage user={user} />
+    );
   } else if (path === "/business-application") {
     page = isCheckingSession ? (
       <main className="route-state" role="status">
@@ -135,7 +146,9 @@ export default function App() {
         </main>
       );
     } else if (user?.role === "admin") {
-      page = path === "/admin/delivery-areas" ? (
+      page = path === "/admin/discount-tiers" ? (
+        <DiscountTiersPage />
+      ) : path === "/admin/delivery-areas" ? (
         <DeliveryAreasPage />
       ) : path === "/admin/orders" ? (
         <OrdersAdminPage />
@@ -185,6 +198,11 @@ export default function App() {
           ) : (
             <nav className="site-nav" aria-label="Main navigation">
               <a href="/#product-catalog">Shop</a>
+              {user && (
+                <a href="/notifications" aria-current={path === "/notifications" ? "page" : undefined}>
+                  Notifications
+                </a>
+              )}
               {user?.role === "customer" && <a href="/orders">My orders</a>}
               {user?.role !== "admin" && (
                 <a href="/business-application">Business</a>

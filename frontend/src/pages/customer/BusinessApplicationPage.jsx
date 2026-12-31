@@ -81,6 +81,12 @@ export default function BusinessApplicationPage({ isAuthenticated, isCustomer })
     };
   }, [isAuthenticated, isCustomer, loadAttempt]);
 
+  useEffect(() => {
+    if (isLoading || !window.location.hash) return;
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    document.getElementById(targetId)?.scrollIntoView({ block: "start" });
+  }, [application, isLoading]);
+
   function updateField(event) {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
   }
@@ -180,7 +186,11 @@ export default function BusinessApplicationPage({ isAuthenticated, isCustomer })
       )}
 
       {!isLoading && application && (
-        <section className="checkout-card business-application-status" aria-labelledby="business-status-heading">
+        <section
+          className="checkout-card business-application-status"
+          id={`application-${application.id}`}
+          aria-labelledby="business-status-heading"
+        >
           <div className="business-application-status__heading">
             <div>
               <p className="eyebrow">Latest application</p>

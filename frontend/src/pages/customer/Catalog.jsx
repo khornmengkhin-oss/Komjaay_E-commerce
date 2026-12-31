@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getProducts } from "../../api/client.js";
+import DropdownSelect from "../../components/DropdownSelect.jsx";
 import ProductCard from "../../components/ProductCard.jsx";
 
 export default function Catalog() {
@@ -124,18 +125,18 @@ export default function Catalog() {
 
           <label className="catalog-field catalog-field--category">
             <span className="field-label">Category</span>
-            <select
+            <DropdownSelect
               id="category-filter"
               value={selectedCategory}
-              onChange={(event) => setSelectedCategory(event.target.value)}
-            >
-              <option value="">All categories</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedCategory}
+              options={[
+                { value: "", label: "All categories" },
+                ...categories.map((category) => ({
+                  value: category,
+                  label: category,
+                })),
+              ]}
+            />
           </label>
         </div>
 

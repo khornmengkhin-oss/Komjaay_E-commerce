@@ -4,6 +4,7 @@ import {
   getAdminOrders,
   updateAdminOrderStatus,
 } from "../../api/client.js";
+import DropdownSelect from "../../components/DropdownSelect.jsx";
 import "./catalog-admin.css";
 import "./orders-admin.css";
 
@@ -50,22 +51,40 @@ function OrderProgress({ order }) {
 
   return (
     <ol className="order-admin-progress" aria-label={`Order progress: ${order.status}`}>
-      {steps.map((step, index) => (
-        <li
-          className={[
-            "order-admin-progress__step",
-            index < currentIndex ? "is-complete" : "",
-            index === currentIndex ? "is-current" : "",
-          ].filter(Boolean).join(" ")}
-          aria-current={index === currentIndex ? "step" : undefined}
-          key={step}
-        >
-          <span className="order-admin-progress__dot" aria-hidden="true">
-            {index < currentIndex ? "✓" : ""}
-          </span>
-          <span>{step}</span>
-        </li>
-      ))}
+      {steps.map((step, index) => {
+        const isCurrent = index === currentIndex;
+        const isComplete = index < currentIndex || order.status === "Completed";
+
+        return (
+          <li
+            className={[
+              "order-admin-progress__step",
+              isComplete ? "is-complete" : "",
+              isCurrent ? "is-current" : "",
+            ].filter(Boolean).join(" ")}
+            aria-current={isCurrent ? "step" : undefined}
+            key={step}
+          >
+            <span className="order-admin-progress__marker" aria-hidden="true">
+              {isComplete ? (
+                <svg viewBox="0 0 20 20" focusable="false">
+                  <path d="m4.5 10.25 3.6 3.6 7.4-7.7" />
+                </svg>
+              ) : isCurrent ? (
+                <span className="order-admin-progress__current-dot" />
+              ) : (
+                <span className="order-admin-progress__number">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+              )}
+            </span>
+            <span className="order-admin-progress__label">{step}</span>
+            <span className="sr-only">
+              {isComplete ? "Completed" : isCurrent ? "Current step" : "Upcoming"}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -109,6 +128,12 @@ export default function OrdersAdminPage() {
     };
   }, [loadAttempt]);
 
+  useEffect(() => {
+    if (isLoading || !window.location.hash) return;
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    document.getElementById(targetId)?.scrollIntoView({ block: "start" });
+  }, [isLoading, orders]);
+
   const filteredOrders = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return orders.filter((order) => {
@@ -127,12 +152,12 @@ export default function OrdersAdminPage() {
     });
   }, [orders, fulfillmentFilter, statusFilter, searchTerm]);
 
-  const pendingCount = orders.filter(
-    (order) => !["Completed", "Cancelled"].includes(order.status),
-  ).length;
-  const handoffCount = orders.filter((order) =>
-    ["Out for delivery", "Ready for pickup"].includes(order.status),
-  ).length;
+  const pendingCount = orders.filter((order) => order.status === "Pending").length;
+  const completedOrders = orders.filter((order) => order.status === "Completed");
+  const completedOrderValue = completedOrders.reduce(
+    (total, order) => total + (Number(order.total) || 0),
+    0,
+  );
 
   async function advanceOrder(order) {
     const nextStatus = getNextStatus(order);
@@ -196,7 +221,9 @@ export default function OrdersAdminPage() {
       </section>
 
       <nav className="admin-section-nav" aria-label="Administrator settings">
+        <a href="/notifications">Notifications</a>
         <a href="/admin/catalog">Catalog</a>
+        <a href="/admin/discount-tiers">Quantity discounts</a>
         <a href="/admin/delivery-areas">Delivery areas</a>
         <a href="/admin/orders" aria-current="page">Orders</a>
         <a href="/admin/business-applications">Business applications</a>
@@ -209,11 +236,15 @@ export default function OrdersAdminPage() {
         </article>
         <article className="admin-summary-card">
           <span className="admin-summary-card__icon admin-summary-card__icon--stock" aria-hidden="true">◷</span>
-          <div><p>Need processing</p><strong>{pendingCount}</strong></div>
+          <div><p>Pending</p><strong>{pendingCount}</strong></div>
         </article>
         <article className="admin-summary-card">
-          <span className="admin-summary-card__icon admin-summary-card__icon--live" aria-hidden="true">↗</span>
-          <div><p>At handoff stage</p><strong>{handoffCount}</strong></div>
+          <span className="admin-summary-card__icon admin-summary-card__icon--live" aria-hidden="true">✓</span>
+          <div><p>Completed</p><strong>{completedOrders.length}</strong></div>
+        </article>
+        <article className="admin-summary-card">
+          <span className="admin-summary-card__icon admin-summary-card__icon--live" aria-hidden="true">៛</span>
+          <div><p>Completed order value</p><strong>{formatMoney(completedOrderValue)}</strong></div>
         </article>
       </section>
 
@@ -242,18 +273,29 @@ export default function OrdersAdminPage() {
           </label>
           <label className="admin-select-field">
             <span className="sr-only">Fulfillment method</span>
-            <select value={fulfillmentFilter} onChange={(event) => setFulfillmentFilter(event.target.value)}>
-              <option value="all">All methods</option>
-              <option value="delivery">Delivery</option>
-              <option value="pickup">Pickup</option>
-            </select>
+            <DropdownSelect
+              value={fulfillmentFilter}
+              onChange={setFulfillmentFilter}
+              options={[
+                { value: "all", label: "All methods" },
+                { value: "delivery", label: "Delivery" },
+                { value: "pickup", label: "Pickup" },
+              ]}
+            />
           </label>
           <label className="admin-select-field admin-select-field--status">
             <span className="sr-only">Order status</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="all">All statuses</option>
-              {allStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
-            </select>
+            <DropdownSelect
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "all", label: "All statuses" },
+                ...allStatuses.map((status) => ({
+                  value: status,
+                  label: status,
+                })),
+              ]}
+            />
           </label>
         </div>
 
@@ -289,7 +331,7 @@ export default function OrdersAdminPage() {
               const isSaving = savingOrderId === order.id;
 
               return (
-                <article className="order-admin-card" key={order.id}>
+                <article className="order-admin-card" id={`order-${order.id}`} key={order.id}>
                   <header className="order-admin-card__header">
                     <div>
                       <h3>{order.order_number}</h3>
@@ -328,6 +370,11 @@ export default function OrdersAdminPage() {
                                 {item.flavor_name ? `${item.flavor_name} · ` : ""}
                                 {item.option_name} · {item.package_size} {item.package_size === 1 ? "unit" : "units"}
                               </span>
+                              {item.discount_amount > 0 && (
+                                <small className="order-admin-item-discount">
+                                  {item.discount_percent}% discount · −{formatMoney(item.discount_amount)}
+                                </small>
+                              )}
                             </div>
                             <span className="order-admin-item-quantity">× {item.quantity}</span>
                           </li>
@@ -401,6 +448,7 @@ export default function OrdersAdminPage() {
                   <footer className="order-admin-card__footer">
                     <div className="order-admin-amounts">
                       <span>Subtotal {formatMoney(order.subtotal)}</span>
+                      {order.discount_total > 0 && <span>Discount −{formatMoney(order.discount_total)}</span>}
                       {order.fulfillment_method === "delivery" && <span>Delivery {formatMoney(order.delivery_fee)}</span>}
                       <strong>Total {formatMoney(order.total)}</strong>
                     </div>

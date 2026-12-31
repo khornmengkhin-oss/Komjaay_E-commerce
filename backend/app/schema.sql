@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS products (
         CHECK (stock_units >= 0),
     is_active INTEGER NOT NULL DEFAULT 1
         CHECK (is_active IN (0, 1)),
+    is_catalog_hidden INTEGER NOT NULL DEFAULT 0
+        CHECK (is_catalog_hidden IN (0, 1)),
     CHECK (flavor_name IS NULL OR family_name IS NOT NULL),
     FOREIGN KEY (category_id) REFERENCES categories(id)
 );
@@ -53,6 +55,19 @@ CREATE TABLE IF NOT EXISTS product_options (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS discount_tiers (
+    id INTEGER PRIMARY KEY,
+    option_id INTEGER NOT NULL,
+    min_quantity INTEGER NOT NULL
+        CHECK (min_quantity > 0),
+    discount_percent REAL NOT NULL
+        CHECK (discount_percent > 0 AND discount_percent <= 100),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (option_id, min_quantity),
+    FOREIGN KEY (option_id) REFERENCES product_options(id)
+        ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS product_flavors (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     product_id INTEGER NOT NULL,
@@ -60,6 +75,9 @@ CREATE TABLE IF NOT EXISTS product_flavors (
     image_url TEXT NOT NULL,
     stock_units INTEGER NOT NULL DEFAULT 0 CHECK (stock_units >= 0),
     sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+    image_position_x INTEGER NOT NULL DEFAULT 50 CHECK (image_position_x BETWEEN 0 AND 100),
+    image_position_y INTEGER NOT NULL DEFAULT 50 CHECK (image_position_y BETWEEN 0 AND 100),
+    image_zoom INTEGER NOT NULL DEFAULT 100 CHECK (image_zoom BETWEEN 100 AND 200),
     FOREIGN KEY (product_id) REFERENCES products(id)
         ON DELETE CASCADE
 );
@@ -91,6 +109,12 @@ CREATE TABLE IF NOT EXISTS cart_items (
     flavor_id INTEGER,
     flavor_name TEXT,
     flavor_image_url TEXT,
+    flavor_image_position_x INTEGER NOT NULL DEFAULT 50
+        CHECK (flavor_image_position_x BETWEEN 0 AND 100),
+    flavor_image_position_y INTEGER NOT NULL DEFAULT 50
+        CHECK (flavor_image_position_y BETWEEN 0 AND 100),
+    flavor_image_zoom INTEGER NOT NULL DEFAULT 100
+        CHECK (flavor_image_zoom BETWEEN 100 AND 200),
     quantity INTEGER NOT NULL
         CHECK (quantity > 0),
     FOREIGN KEY (cart_id) REFERENCES carts(id)
@@ -105,7 +129,10 @@ ON cart_items(
     option_id,
     COALESCE(flavor_id, 0),
     COALESCE(flavor_name, ''),
-    COALESCE(flavor_image_url, '')
+    COALESCE(flavor_image_url, ''),
+    flavor_image_position_x,
+    flavor_image_position_y,
+    flavor_image_zoom
 );
 
 CREATE TABLE IF NOT EXISTS delivery_areas (
@@ -130,6 +157,8 @@ CREATE TABLE IF NOT EXISTS orders (
     delivery_address TEXT,
     subtotal INTEGER NOT NULL
         CHECK (subtotal >= 0),
+    discount_total INTEGER NOT NULL DEFAULT 0
+        CHECK (discount_total >= 0),
     delivery_fee INTEGER NOT NULL DEFAULT 0
         CHECK (delivery_fee >= 0),
     total INTEGER NOT NULL
@@ -145,6 +174,34 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS idx_orders_user_created
 ON orders(user_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY,
+    recipient_id INTEGER NOT NULL,
+    message TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0
+        CHECK (is_read IN (0, 1)),
+    read_at TEXT,
+    order_id INTEGER,
+    business_application_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (
+        (order_id IS NOT NULL AND business_application_id IS NULL)
+        OR (order_id IS NULL AND business_application_id IS NOT NULL)
+    ),
+    FOREIGN KEY (recipient_id) REFERENCES users(id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (order_id) REFERENCES orders(id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (business_application_id) REFERENCES business_applications(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient_created
+ON notifications(recipient_id, created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient_unread
+ON notifications(recipient_id, is_read, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS business_applications (
     id INTEGER PRIMARY KEY,
@@ -191,6 +248,10 @@ CREATE TABLE IF NOT EXISTS order_items (
         CHECK (quantity > 0),
     line_subtotal INTEGER NOT NULL
         CHECK (line_subtotal >= 0),
+    discount_percent REAL NOT NULL DEFAULT 0
+        CHECK (discount_percent >= 0 AND discount_percent <= 100),
+    discount_amount INTEGER NOT NULL DEFAULT 0
+        CHECK (discount_amount >= 0),
     FOREIGN KEY (order_id) REFERENCES orders(id)
         ON DELETE CASCADE,
     FOREIGN KEY (product_id) REFERENCES products(id)

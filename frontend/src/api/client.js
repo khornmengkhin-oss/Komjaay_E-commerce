@@ -84,6 +84,17 @@ export async function getCurrentUser() {
   return result.user;
 }
 
+/** Load in-app notices for the signed-in account. */
+export async function getNotifications() {
+  const result = await apiRequest("/notifications");
+  return result.notifications;
+}
+
+/** Mark one of the signed-in account's notices as read. */
+export function markNotificationRead(notificationId) {
+  return apiRequest(`/notifications/${notificationId}/read`, { method: "PATCH" });
+}
+
 /** Load the product list from Flask. */
 export function getProducts() {
   return apiRequest("/products");
@@ -246,6 +257,34 @@ export async function removeCartItem(cartItemId) {
 /** Load the complete catalog and seeded categories for an administrator. */
 export function getAdminCatalog() {
   return apiRequest("/products/admin");
+}
+
+/** Load configured quantity discount tiers as an administrator. */
+export function getAdminDiscountTiers() {
+  return apiRequest("/products/discount-tiers");
+}
+
+/** Create one quantity discount tier for a packaging option. */
+export function createDiscountTier(tier) {
+  return apiRequest("/products/discount-tiers", {
+    method: "POST",
+    body: JSON.stringify(tier),
+  });
+}
+
+/** Update one saved quantity discount tier. */
+export function updateDiscountTier(tierId, tier) {
+  return apiRequest(`/products/discount-tiers/${tierId}`, {
+    method: "PUT",
+    body: JSON.stringify(tier),
+  });
+}
+
+/** Delete one saved quantity discount tier. */
+export function deleteDiscountTier(tierId) {
+  return apiRequest(`/products/discount-tiers/${tierId}`, {
+    method: "DELETE",
+  });
 }
 
 /** Create a new product category as an administrator. */

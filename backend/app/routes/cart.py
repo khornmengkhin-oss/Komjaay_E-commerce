@@ -3,6 +3,10 @@
 from flask import Blueprint, g, request
 
 from ..db import get_db
+from ..services.pricing import (
+    calculate_line_discount,
+    get_quantity_discount_percentages,
+)
 from .auth import login_required
 
 bp = Blueprint("cart", __name__, url_prefix="/api/cart")
@@ -23,7 +27,7 @@ def _get_or_create_cart(user_id):
     ).fetchone()
 
 
-def _cart_response(cart):
+def _cart_response(cart, user_id):
     """Build a cart response using current catalog prices from the database."""
     rows = get_db().execute(
         """
@@ -39,6 +43,9 @@ def _cart_response(cart):
             ci.flavor_id,
             ci.flavor_name,
             ci.flavor_image_url,
+            ci.flavor_image_position_x,
+            ci.flavor_image_position_y,
+            ci.flavor_image_zoom,
             ci.quantity
         FROM cart_items AS ci
         JOIN product_options AS o ON o.id = ci.option_id
@@ -49,12 +56,25 @@ def _cart_response(cart):
         (cart["id"],),
     ).fetchall()
 
+    option_quantities = {}
+    for row in rows:
+        option_quantities[row["option_id"]] = (
+            option_quantities.get(row["option_id"], 0) + row["quantity"]
+        )
+    eligible_discounts = get_quantity_discount_percentages(
+        user_id, option_quantities
+    )
+
     items = []
     subtotal = 0
+    discount_total = 0
     item_count = 0
     for row in rows:
         line_subtotal = row["unit_price"] * row["quantity"]
+        discount_percent = eligible_discounts.get(row["option_id"], 0)
+        discount_amount = calculate_line_discount(line_subtotal, discount_percent)
         subtotal += line_subtotal
+        discount_total += discount_amount
         item_count += row["quantity"]
         items.append(
             {
@@ -69,8 +89,14 @@ def _cart_response(cart):
                 "flavor_id": row["flavor_id"],
                 "flavor_name": row["flavor_name"],
                 "flavor_image_url": row["flavor_image_url"],
+                "flavor_image_position_x": row["flavor_image_position_x"],
+                "flavor_image_position_y": row["flavor_image_position_y"],
+                "flavor_image_zoom": row["flavor_image_zoom"],
                 "quantity": row["quantity"],
                 "line_subtotal": line_subtotal,
+                "discount_percent": discount_percent,
+                "discount_amount": discount_amount,
+                "line_total": line_subtotal - discount_amount,
             }
         )
 
@@ -80,6 +106,8 @@ def _cart_response(cart):
             "items": items,
             "item_count": item_count,
             "subtotal": subtotal,
+            "discount_total": discount_total,
+            "discounted_subtotal": subtotal - discount_total,
         }
     }
 
@@ -110,7 +138,7 @@ def _active_option_exists(option_id):
 def get_cart():
     cart = _get_or_create_cart(g.current_user["id"])
     get_db().commit()
-    return _cart_response(cart)
+    return _cart_response(cart, g.current_user["id"])
 
 
 @bp.post("/items")
@@ -144,11 +172,16 @@ def add_cart_item():
     ).fetchone()
     flavor_name = None
     flavor_image_url = None
+    flavor_image_position_x = 50
+    flavor_image_position_y = 50
+    flavor_image_zoom = 100
     flavor_stock_units = None
     if flavor_id is not None:
         flavor = db.execute(
             """
-            SELECT name, image_url, stock_units FROM product_flavors
+            SELECT name, image_url, stock_units,
+                   image_position_x, image_position_y, image_zoom
+            FROM product_flavors
             WHERE id = ? AND product_id = ?
             """,
             (flavor_id, option["product_id"]),
@@ -157,6 +190,9 @@ def add_cart_item():
             return {"error": "Choose a flavor that belongs to this product."}, 400
         flavor_name = flavor["name"]
         flavor_image_url = flavor["image_url"]
+        flavor_image_position_x = flavor["image_position_x"]
+        flavor_image_position_y = flavor["image_position_y"]
+        flavor_image_zoom = flavor["image_zoom"]
         flavor_stock_units = flavor["stock_units"]
     else:
         has_flavors = db.execute(
@@ -210,8 +246,19 @@ def add_cart_item():
         SELECT quantity FROM cart_items
         WHERE cart_id = ? AND option_id = ? AND flavor_id IS ?
           AND flavor_name IS ? AND flavor_image_url IS ?
+          AND flavor_image_position_x = ? AND flavor_image_position_y = ?
+          AND flavor_image_zoom = ?
         """,
-        (cart["id"], option_id, flavor_id, flavor_name, flavor_image_url),
+        (
+            cart["id"],
+            option_id,
+            flavor_id,
+            flavor_name,
+            flavor_image_url,
+            flavor_image_position_x,
+            flavor_image_position_y,
+            flavor_image_zoom,
+        ),
     ).fetchone()
     if (
         existing_item is not None
@@ -223,8 +270,10 @@ def add_cart_item():
         db.execute(
             """
             INSERT INTO cart_items
-                (cart_id, option_id, flavor_id, flavor_name, flavor_image_url, quantity)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (cart_id, option_id, flavor_id, flavor_name, flavor_image_url,
+                 flavor_image_position_x, flavor_image_position_y,
+                 flavor_image_zoom, quantity)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 cart["id"],
@@ -232,6 +281,9 @@ def add_cart_item():
                 flavor_id,
                 flavor_name,
                 flavor_image_url,
+                flavor_image_position_x,
+                flavor_image_position_y,
+                flavor_image_zoom,
                 quantity,
             ),
         )
@@ -243,6 +295,8 @@ def add_cart_item():
             SET quantity = quantity + ?
             WHERE cart_id = ? AND option_id = ? AND flavor_id IS ?
               AND flavor_name IS ? AND flavor_image_url IS ?
+              AND flavor_image_position_x = ? AND flavor_image_position_y = ?
+              AND flavor_image_zoom = ?
             """,
             (
                 quantity,
@@ -251,12 +305,15 @@ def add_cart_item():
                 flavor_id,
                 flavor_name,
                 flavor_image_url,
+                flavor_image_position_x,
+                flavor_image_position_y,
+                flavor_image_zoom,
             ),
         )
         status = 200
 
     db.commit()
-    return _cart_response(cart), status
+    return _cart_response(cart, g.current_user["id"]), status
 
 
 @bp.put("/items/<int:cart_item_id>")
@@ -347,7 +404,7 @@ def update_cart_item_quantity(cart_item_id):
         return {"error": "That cart item could not be found."}, 404
 
     db.commit()
-    return _cart_response(cart)
+    return _cart_response(cart, g.current_user["id"])
 
 
 @bp.delete("/items/<int:cart_item_id>")
@@ -364,4 +421,4 @@ def remove_cart_item(cart_item_id):
         return {"error": "That cart item could not be found."}, 404
 
     db.commit()
-    return _cart_response(cart)
+    return _cart_response(cart, g.current_user["id"])

@@ -10,6 +10,7 @@ Route groups:
 - `/auth` — registration, sign-in, sign-out, account status, and admin permission check
 - `/cart` — view and update a cart
 - `/orders` — quote checkout, submit orders, view order history, and cancel eligible orders
+- `/notifications` — list the signed-in account's notices and mark them read
 
 ## Authentication
 
@@ -45,6 +46,10 @@ future admin actions should use the same `admin_required` decorator.
 - `PUT /products/<product_id>` — edit product details and package options. Admin only.
 - `DELETE /products/<product_id>` — remove a product from the public shop. Admin only.
 - `POST /products/bulk-remove` — remove multiple products from the public shop. Admin only.
+- `GET /products/discount-tiers` — list quantity discount tiers. Admin only.
+- `POST /products/discount-tiers` — add a threshold and discount to one option. Admin only.
+- `PUT /products/discount-tiers/<tier_id>` — update a saved tier. Admin only.
+- `DELETE /products/discount-tiers/<tier_id>` — remove a tier. Admin only.
 - `GET /products/images/<filename>` — serve a saved product image.
 
 The admin list includes inactive products and package options so they can be
@@ -107,6 +112,16 @@ For a bulk removal, send `{"product_ids":[1,2,3]}` to
 `POST /products/bulk-remove`. The server validates every ID before applying the
 change, so the selected products are removed together or none are changed.
 
+### Quantity discount tiers
+
+Create a tier with `{"option_id":2,"min_quantity":10,"discount_percent":5}`.
+The minimum quantity must be a positive whole number. The percentage must be
+greater than 0 and no more than 100. The database and API reject a repeated
+`min_quantity` for the same option with `409`; the same threshold is allowed on
+a different option. `GET /products/discount-tiers` returns the tier and its
+product and package labels. The `/admin/discount-tiers` screen also offers
+sample carton tiers of 10 packages at 5% and 20 packages at 10%.
+
 ## Cart
 
 Each signed-in account has one saved cart. The cart API uses the Flask session
@@ -129,7 +144,9 @@ The server reads each option’s current price from the catalog and calculates
 the sum of line quantities. The request never supplies a price or subtotal.
 Only active packaging options on active products in active categories can be
 added. The cart response includes the current product and option names, package
-size, unit price, quantity, and line subtotal for each saved line.
+size, unit price, quantity, and line subtotal for each saved line. Approved
+business customers also receive eligible per-option discounts, `discount_total`,
+and `discounted_subtotal` in the cart response.
 
 Example Postman request to add one carton (sign in first and let Postman retain
 the session cookie):
@@ -153,15 +170,19 @@ Then sign in as a different customer in another Postman session and call
 ## Checkout quote
 
 `POST /orders/quote` requires a signed-in customer and quotes that account's
-saved cart using current catalog prices. Prices, quantities, and totals come
-from the database; clients cannot submit them. `delivery_address` is a plain
+saved cart using current catalog prices. Prices, quantities, discounts, and
+totals come from the database; clients cannot submit them. Approved business
+customers receive the highest eligible tier for each option, based on the total
+package quantity for that option. The percentage applies to each matching cart
+line once; tiers for different options do not stack. Line discounts round half
+up to the currency's smallest supported unit. `delivery_address` is a plain
 text address (up to 500 characters). Stock is measured in base units, so the
 quote checks combined demand across every package option for each product. A
 quote does not reserve stock; order creation must check it again.
 
 | Method and path | Request body | Success |
 | --- | --- | --- |
-| `POST /orders/quote` | `{"fulfillment_method":"delivery","delivery_area_id":1,"delivery_address":"House 12, Street 310, BKK 1, Phnom Penh"}` | `200` with the item lines, subtotal, delivery fee, and total |
+| `POST /orders/quote` | `{"fulfillment_method":"delivery","delivery_area_id":1,"delivery_address":"House 12, Street 310, BKK 1, Phnom Penh"}` | `200` with item lines, subtotal, discount total, delivery fee, and total |
 
 For pickup, send `{"fulfillment_method":"pickup"}`. Pickup always has a zero
 delivery fee and does not require an area or address. For delivery, choose an
@@ -199,10 +220,14 @@ Content-Type: application/json
         "unit_price": 30000,
         "quantity": 1,
         "units_required": 24,
-        "line_subtotal": 30000
+        "line_subtotal": 30000,
+        "discount_percent": 0,
+        "discount_amount": 0,
+        "line_total": 30000
       }
     ],
     "subtotal": 30000,
+    "discount_total": 0,
     "delivery_fee": 5000,
     "total": 35000,
     "delivery_area": {"id": 1, "name": "BKK 1"},
@@ -223,8 +248,8 @@ the quote while holding a write transaction. If prices, fees, package details,
 or the cart changed, it returns `409` with the fresh quote and makes no order.
 Review that quote, then submit it with the same key. When the quote still
 matches, the server saves a Pending order and snapshots product and package
-names, package sizes, unit prices, quantities, delivery fee, and fulfillment
-details. It deducts stock in base units and clears the cart in that same
+names, package sizes, unit prices, quantities, discounts, delivery fee, and
+fulfillment details. It deducts stock in base units and clears the cart in that same
 transaction.
 
 | Method and path | Request body | Success |
@@ -253,10 +278,14 @@ Content-Type: application/json
         "unit_price": 30000,
         "quantity": 1,
         "units_required": 24,
-        "line_subtotal": 30000
+        "line_subtotal": 30000,
+        "discount_percent": 0,
+        "discount_amount": 0,
+        "line_total": 30000
       }
     ],
     "subtotal": 30000,
+    "discount_total": 0,
     "delivery_fee": 5000,
     "total": 35000,
     "delivery_area": {"id": 1, "name": "BKK 1"},
@@ -278,7 +307,9 @@ catalog item, or insufficient stock returns a clear `409` error.
 
 `GET /orders` requires a signed-in customer and returns only that account's
 saved orders, newest first. Each order includes its number, status, fulfillment
-choice, saved delivery details, line items, and total.
+choice, saved delivery details, line items, subtotal, discount total, and total.
+Each line retains the applied percentage and rounded discount amount from when
+the order was placed.
 
 | Method and path | Access | Success |
 | --- | --- | --- |
@@ -371,3 +402,30 @@ the reason and reviewer name are included in the customer's application
 response. A review can only change a Pending application. A second review gets
 `409`; a missing application gets `404`. Admin routes return `401` without a
 session and `403` for customer accounts.
+
+## Notifications
+
+The notification API returns one list for both customers and administrators.
+Every row belongs to a single recipient and can link to an order or business
+application. A signed-in account cannot read or update another account's notice.
+
+| Method and path | Access | Request body | Success |
+| --- | --- | --- | --- |
+| `GET /notifications` | Signed in | None | `200` with that account's newest notices first |
+| `PATCH /notifications/<notification_id>/read` | Signed in | None | `200` with the notice marked read; `404` when it is not owned by the account |
+
+New orders notify the customer and active administrators. Order status changes
+notify the customer; customer cancellations notify the customer and active
+administrators. Business submissions notify active administrators, and review
+decisions notify the applicant.
+
+## Day 21 demo route check
+
+The fresh-demo walkthrough was verified against the `day21-handin.sqlite3`
+database. `GET /api/health` and the Vite-proxied `/api/health` returned `200`;
+`GET /api/products` returned both seeded beverages. Customer sign-in, cart
+updates, checkout quotes, and order submission worked for pickup and delivery.
+The approved business quote returned the 5% tier at 10 cartons. The admin order
+route returned both saved demo orders, and the admin notification route returned
+both linked placement notices. The exact steps and totals are in
+[`docs/demo-walkthrough.md`](demo-walkthrough.md).

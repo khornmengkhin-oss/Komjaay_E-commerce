@@ -1,6 +1,7 @@
 """Public and administrator product catalog API routes."""
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -24,6 +25,33 @@ def _bool(value):
 
 def _valid_integer(value, *, minimum=0):
     return type(value) is int and minimum <= value <= MAX_SQLITE_INTEGER
+
+
+def _validate_discount_tier(data):
+    """Validate a package quantity threshold and its percentage discount."""
+    if not isinstance(data, dict):
+        return None, "Send a JSON object containing the discount tier details."
+
+    option_id = data.get("option_id")
+    min_quantity = data.get("min_quantity")
+    discount_percent = data.get("discount_percent")
+
+    if not _valid_integer(option_id, minimum=1):
+        return None, "Choose a valid packaging option."
+    if not _valid_integer(min_quantity, minimum=1):
+        return None, "Minimum quantity must be a positive whole number."
+    if type(discount_percent) not in (int, float) or (
+        type(discount_percent) is float and not math.isfinite(discount_percent)
+    ):
+        return None, "Discount percentage must be a number above 0 and up to 100."
+    if not 0 < discount_percent <= 100:
+        return None, "Discount percentage must be above 0 and up to 100."
+
+    return {
+        "option_id": option_id,
+        "min_quantity": min_quantity,
+        "discount_percent": float(discount_percent),
+    }, None
 
 
 def _validate_product(data):
@@ -129,6 +157,9 @@ def _validate_product(data):
         flavor_id = flavor.get("id")
         flavor_name = flavor.get("name")
         flavor_stock_units = flavor.get("stock_units")
+        flavor_position_x = flavor.get("image_position_x", 50)
+        flavor_position_y = flavor.get("image_position_y", 50)
+        flavor_zoom = flavor.get("image_zoom", 100)
         if flavor_id is not None and not _valid_integer(flavor_id, minimum=1):
             return None, "Flavor IDs must be valid whole numbers."
         if flavor_id is not None and flavor_id in flavor_ids:
@@ -143,6 +174,12 @@ def _validate_product(data):
             return None, "Every flavor needs a name of 80 characters or fewer."
         if not _valid_integer(flavor_stock_units):
             return None, "Stock for each flavor must be a whole number of 0 or more."
+        if type(flavor_position_x) is not int or not 0 <= flavor_position_x <= 100:
+            return None, "Flavor image horizontal position must be between 0 and 100."
+        if type(flavor_position_y) is not int or not 0 <= flavor_position_y <= 100:
+            return None, "Flavor image vertical position must be between 0 and 100."
+        if type(flavor_zoom) is not int or not 100 <= flavor_zoom <= 200:
+            return None, "Flavor image zoom must be between 100 and 200."
         normalized_child_flavor_name = flavor_name.strip()
         if normalized_child_flavor_name.casefold() in flavor_names:
             return None, "Flavor names must be unique for this product."
@@ -151,6 +188,9 @@ def _validate_product(data):
             "id": flavor_id,
             "name": normalized_child_flavor_name,
             "stock_units": flavor_stock_units,
+            "image_position_x": flavor_position_x,
+            "image_position_y": flavor_position_y,
+            "image_zoom": flavor_zoom,
         })
 
     flavor_stock_total = sum(flavor["stock_units"] for flavor in normalized_flavors)
@@ -489,8 +529,9 @@ def _save_product(
                 db.execute(
                     """
                     INSERT INTO product_flavors
-                        (product_id, name, image_url, stock_units, sort_order)
-                    VALUES (?, ?, ?, ?, ?)
+                        (product_id, name, image_url, stock_units, sort_order,
+                         image_position_x, image_position_y, image_zoom)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         saved_product_id,
@@ -498,13 +539,17 @@ def _save_product(
                         flavor["image_url"],
                         flavor["stock_units"],
                         flavor["sort_order"],
+                        flavor["image_position_x"],
+                        flavor["image_position_y"],
+                        flavor["image_zoom"],
                     ),
                 )
             else:
                 db.execute(
                     """
                     UPDATE product_flavors
-                    SET name = ?, image_url = ?, stock_units = ?, sort_order = ?
+                    SET name = ?, image_url = ?, stock_units = ?, sort_order = ?,
+                        image_position_x = ?, image_position_y = ?, image_zoom = ?
                     WHERE id = ? AND product_id = ?
                     """,
                     (
@@ -512,6 +557,9 @@ def _save_product(
                         flavor["image_url"],
                         flavor["stock_units"],
                         flavor["sort_order"],
+                        flavor["image_position_x"],
+                        flavor["image_position_y"],
+                        flavor["image_zoom"],
                         flavor["id"],
                         saved_product_id,
                     ),
@@ -588,6 +636,7 @@ def list_products():
         JOIN categories AS c ON c.id = p.category_id
         JOIN product_options AS o ON o.product_id = p.id
         WHERE p.is_active = 1
+          AND p.is_catalog_hidden = 0
           AND c.is_active = 1
           AND o.is_active = 1
         ORDER BY p.name, o.package_size
@@ -662,6 +711,7 @@ def list_admin_products():
         FROM products AS p
         JOIN categories AS c ON c.id = p.category_id
         LEFT JOIN product_options AS o ON o.product_id = p.id
+        WHERE p.is_catalog_hidden = 0
         ORDER BY p.name COLLATE NOCASE, o.package_size, o.id
         """
     ).fetchall()
@@ -704,6 +754,170 @@ def list_admin_products():
     }
 
 
+def _discount_tier_query():
+    return """
+        SELECT
+            dt.id,
+            dt.option_id,
+            dt.min_quantity,
+            dt.discount_percent,
+            p.id AS product_id,
+            p.name AS product_name,
+            p.is_active AS product_is_active,
+            o.name AS option_name,
+            o.package_size,
+            o.is_active AS option_is_active
+        FROM discount_tiers AS dt
+        JOIN product_options AS o ON o.id = dt.option_id
+        JOIN products AS p ON p.id = o.product_id
+        WHERE p.is_catalog_hidden = 0
+    """
+
+
+def _discount_tier_to_dict(row):
+    return {
+        "id": row["id"],
+        "option_id": row["option_id"],
+        "product_id": row["product_id"],
+        "product_name": row["product_name"],
+        "option_name": row["option_name"],
+        "package_size": row["package_size"],
+        "min_quantity": row["min_quantity"],
+        "discount_percent": row["discount_percent"],
+        "is_active": bool(row["product_is_active"] and row["option_is_active"]),
+    }
+
+
+def _load_discount_tier(db, tier_id):
+    row = db.execute(
+        _discount_tier_query() + " AND dt.id = ?",
+        (tier_id,),
+    ).fetchone()
+    return _discount_tier_to_dict(row) if row is not None else None
+
+
+@bp.get("/discount-tiers")
+@admin_required
+def list_discount_tiers():
+    """List quantity discounts configured for visible products."""
+    rows = get_db().execute(
+        _discount_tier_query()
+        + " ORDER BY p.name COLLATE NOCASE, o.package_size, dt.min_quantity",
+    ).fetchall()
+    return {"tiers": [_discount_tier_to_dict(row) for row in rows]}
+
+
+@bp.post("/discount-tiers")
+@admin_required
+def create_discount_tier():
+    """Create an admin-controlled quantity discount for one package option."""
+    normalized, error = _validate_discount_tier(request.get_json(silent=True))
+    if error:
+        return {"error": error}, 400
+
+    db = get_db()
+    option = db.execute(
+        """
+        SELECT o.id
+        FROM product_options AS o
+        JOIN products AS p ON p.id = o.product_id
+        WHERE o.id = ? AND p.is_catalog_hidden = 0
+        """,
+        (normalized["option_id"],),
+    ).fetchone()
+    if option is None:
+        return {"error": "That packaging option could not be found."}, 404
+
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        result = db.execute(
+            """
+            INSERT INTO discount_tiers (option_id, min_quantity, discount_percent)
+            VALUES (?, ?, ?)
+            """,
+            (
+                normalized["option_id"],
+                normalized["min_quantity"],
+                normalized["discount_percent"],
+            ),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as error:
+        db.rollback()
+        if "UNIQUE constraint failed" in str(error):
+            return {
+                "error": "A discount tier already uses that quantity for this option."
+            }, 409
+        raise
+
+    return {"tier": _load_discount_tier(db, result.lastrowid)}, 201
+
+
+@bp.put("/discount-tiers/<int:tier_id>")
+@admin_required
+def update_discount_tier(tier_id):
+    """Update a saved discount tier as an administrator."""
+    normalized, error = _validate_discount_tier(request.get_json(silent=True))
+    if error:
+        return {"error": error}, 400
+
+    db = get_db()
+    if db.execute(
+        "SELECT 1 FROM discount_tiers WHERE id = ?", (tier_id,)
+    ).fetchone() is None:
+        return {"error": "That discount tier could not be found."}, 404
+
+    option = db.execute(
+        """
+        SELECT 1
+        FROM product_options AS o
+        JOIN products AS p ON p.id = o.product_id
+        WHERE o.id = ? AND p.is_catalog_hidden = 0
+        """,
+        (normalized["option_id"],),
+    ).fetchone()
+    if option is None:
+        return {"error": "That packaging option could not be found."}, 404
+
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            """
+            UPDATE discount_tiers
+            SET option_id = ?, min_quantity = ?, discount_percent = ?
+            WHERE id = ?
+            """,
+            (
+                normalized["option_id"],
+                normalized["min_quantity"],
+                normalized["discount_percent"],
+                tier_id,
+            ),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as error:
+        db.rollback()
+        if "UNIQUE constraint failed" in str(error):
+            return {
+                "error": "A discount tier already uses that quantity for this option."
+            }, 409
+        raise
+
+    return {"tier": _load_discount_tier(db, tier_id)}
+
+
+@bp.delete("/discount-tiers/<int:tier_id>")
+@admin_required
+def delete_discount_tier(tier_id):
+    """Remove a discount tier as an administrator."""
+    db = get_db()
+    result = db.execute("DELETE FROM discount_tiers WHERE id = ?", (tier_id,))
+    if result.rowcount != 1:
+        return {"error": "That discount tier could not be found."}, 404
+    db.commit()
+    return {"deleted": True, "id": tier_id}
+
+
 def _attach_product_flavors(db, products):
     """Attach each product's separately imaged flavor options."""
     product_ids = list(products)
@@ -712,7 +926,8 @@ def _attach_product_flavors(db, products):
     placeholders = ", ".join("?" for _ in product_ids)
     rows = db.execute(
         f"""
-        SELECT id, product_id, name, image_url, stock_units, sort_order
+        SELECT id, product_id, name, image_url, stock_units, sort_order,
+               image_position_x, image_position_y, image_zoom
         FROM product_flavors
         WHERE product_id IN ({placeholders})
         ORDER BY product_id, sort_order, id
@@ -729,6 +944,9 @@ def _attach_product_flavors(db, products):
                 "image_url": row["image_url"],
                 "stock_units": row["stock_units"],
                 "sort_order": row["sort_order"],
+                "image_position_x": row["image_position_x"],
+                "image_position_y": row["image_position_y"],
+                "image_zoom": row["image_zoom"],
             }
         )
 

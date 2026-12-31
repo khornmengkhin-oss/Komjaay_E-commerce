@@ -62,6 +62,12 @@ export default function MyOrders({ isAuthenticated }) {
     };
   }, [isAuthenticated, loadAttempt]);
 
+  useEffect(() => {
+    if (isLoading || !window.location.hash) return;
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    document.getElementById(targetId)?.scrollIntoView({ block: "start" });
+  }, [isLoading, orders]);
+
   async function cancelOrder(order) {
     setSavingOrderId(order.id);
     setActionError("");
@@ -156,7 +162,7 @@ export default function MyOrders({ isAuthenticated }) {
       {!isLoading && !error && orders.length > 0 && (
         <section className="orders-list" aria-label="Your saved orders">
           {orders.map((order) => (
-            <article className="order-card" key={order.id}>
+            <article className="order-card" id={`order-${order.id}`} key={order.id}>
               <header className="order-card__header">
                 <div>
                   <p className="order-card__eyebrow">Placed {formatOrderDate(order.created_at)}</p>
@@ -192,6 +198,12 @@ export default function MyOrders({ isAuthenticated }) {
                   <span>Saved total</span>
                   <strong>{formatPrice(order.total)}</strong>
                 </div>
+                {order.discount_total > 0 && (
+                  <div>
+                    <span>Business discount</span>
+                    <strong>−{formatPrice(order.discount_total)}</strong>
+                  </div>
+                )}
               </div>
 
               {order.fulfillment_method === "delivery" && order.delivery_address && (

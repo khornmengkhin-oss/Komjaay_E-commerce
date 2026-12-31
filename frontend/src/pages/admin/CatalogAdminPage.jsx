@@ -9,6 +9,8 @@ import {
 } from "../../api/client.js";
 import { getProductImageSource } from "../../utils/productPresentation.js";
 import { getProductImageFramingStyle } from "../../utils/productImageFraming.js";
+import ProductImage from "../../components/ProductImage.jsx";
+import DropdownSelect from "../../components/DropdownSelect.jsx";
 import "./catalog-admin.css";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
@@ -37,6 +39,9 @@ function createFlavorDraft() {
     name: "",
     image_url: null,
     stock_units: 0,
+    image_position_x: 50,
+    image_position_y: 50,
+    image_zoom: 100,
   };
 }
 
@@ -99,6 +104,7 @@ export default function CatalogAdminPage() {
   const [categoryCreateError, setCategoryCreateError] = useState("");
   const selectVisibleRef = useRef(null);
   const imageDragRef = useRef(null);
+  const flavorImageDragRef = useRef(null);
 
   useEffect(() => {
     if (!selectedImage) {
@@ -393,6 +399,79 @@ export default function CatalogAdminPage() {
     setNotice("");
   }
 
+  function resetFlavorImagePosition(clientKey) {
+    setDraft((current) => ({
+      ...current,
+      flavors: current.flavors.map((flavor) =>
+        flavor.clientKey === clientKey
+          ? {
+              ...flavor,
+              image_position_x: 50,
+              image_position_y: 50,
+              image_zoom: 100,
+            }
+          : flavor,
+      ),
+    }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function startFlavorImageDrag(clientKey, flavor, event) {
+    if (event.button !== 0) return;
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    flavorImageDragRef.current = {
+      clientKey,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      positionX: Number(flavor.image_position_x ?? 50),
+      positionY: Number(flavor.image_position_y ?? 50),
+      width: bounds.width,
+      height: bounds.height,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveFlavorImageWithPointer(event) {
+    const drag = flavorImageDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 3) return;
+    drag.moved = true;
+
+    setDraft((current) => ({
+      ...current,
+      flavors: current.flavors.map((flavor) =>
+        flavor.clientKey === drag.clientKey
+          ? {
+              ...flavor,
+              image_position_x: Math.max(
+                0,
+                Math.min(100, Math.round(drag.positionX - (deltaX / drag.width) * 100)),
+              ),
+              image_position_y: Math.max(
+                0,
+                Math.min(100, Math.round(drag.positionY - (deltaY / drag.height) * 100)),
+              ),
+            }
+          : flavor,
+      ),
+    }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function finishFlavorImageDrag(event) {
+    if (flavorImageDragRef.current?.pointerId === event.pointerId) {
+      flavorImageDragRef.current = null;
+    }
+  }
+
   function removeFlavor(clientKey) {
     setDraft((current) => ({
       ...current,
@@ -422,6 +501,7 @@ export default function CatalogAdminPage() {
     }
 
     setSelectedFlavorImages((current) => ({ ...current, [clientKey]: image }));
+    resetFlavorImagePosition(clientKey);
     setFormError("");
     setNotice("");
   }
@@ -579,10 +659,20 @@ export default function CatalogAdminPage() {
       image_position_x: Number(draft.image_position_x),
       image_position_y: Number(draft.image_position_y),
       image_zoom: Number(draft.image_zoom),
-      flavors: draft.flavors.map(({ id, name, stock_units }) => ({
+      flavors: draft.flavors.map(({
+        id,
+        name,
+        stock_units,
+        image_position_x,
+        image_position_y,
+        image_zoom,
+      }) => ({
         id,
         name: name.trim(),
         stock_units: Number(stock_units),
+        image_position_x: Number(image_position_x ?? 50),
+        image_position_y: Number(image_position_y ?? 50),
+        image_zoom: Number(image_zoom ?? 100),
       })),
       options: draft.options.map(
         ({ id, name, package_size, price, is_active }) => ({
@@ -667,7 +757,9 @@ export default function CatalogAdminPage() {
       </section>
 
       <nav className="admin-section-nav" aria-label="Administrator settings">
+        <a href="/notifications">Notifications</a>
         <a href="/admin/catalog" aria-current="page">Catalog</a>
+        <a href="/admin/discount-tiers">Quantity discounts</a>
         <a href="/admin/delivery-areas">Delivery areas</a>
         <a href="/admin/orders">Orders</a>
         <a href="/admin/business-applications">Business applications</a>
@@ -746,34 +838,35 @@ export default function CatalogAdminPage() {
             </label>
             <label className="admin-select-field">
               <span className="sr-only">Category</span>
-              <select
+              <DropdownSelect
                 value={categoryFilter}
-                onChange={(event) => setCategoryFilter(event.target.value)}
-              >
-                <option value="">All categories</option>
-                {catalog.categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryFilter}
+                options={[
+                  { value: "", label: "All categories" },
+                  ...catalog.categories.map((category) => ({
+                    value: String(category.id),
+                    label: category.name,
+                  })),
+                ]}
+              />
             </label>
             <label className="admin-select-field admin-select-field--status">
               <span className="sr-only">Product status</span>
-              <select
+              <DropdownSelect
                 value={statusFilter}
                 disabled={isRemovingProduct || isCreatingCategory}
-                onChange={(event) => {
-                  setStatusFilter(event.target.value);
+                onChange={(value) => {
+                  setStatusFilter(value);
                   setSelectedProductIds(new Set());
                   setProductsToRemove([]);
                   setRemoveError("");
                 }}
-              >
-                <option value="all">Any status</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
+                options={[
+                  { value: "all", label: "Any status" },
+                  { value: "active", label: "Active" },
+                  { value: "inactive", label: "Inactive" },
+                ]}
+              />
             </label>
           </div>
 
@@ -967,27 +1060,10 @@ export default function CatalogAdminPage() {
                             </td>
                             <td>
                               <div className="admin-product-cell">
-                                {product.image_url ? (
-                                  <img
-                                    className="admin-product-thumbnail"
-                                    src={getProductImageSource(product)}
-                                    alt=""
-                                    width="40"
-                                    height="40"
-                                    style={getProductImageFramingStyle(product)}
-                                  />
-                                ) : (
-                                  <span
-                                    className={
-                                      /water/i.test(product.category)
-                                        ? "admin-product-avatar admin-product-avatar--water"
-                                        : "admin-product-avatar"
-                                    }
-                                    aria-hidden="true"
-                                  >
-                                    {product.name.slice(0, 1).toUpperCase()}
-                                  </span>
-                                )}
+                                <ProductImage
+                                  product={product}
+                                  className="admin-product-thumbnail"
+                                />
                                 <div>
                                   <strong>{product.name}</strong>
                                 </div>
@@ -1166,25 +1242,21 @@ export default function CatalogAdminPage() {
                     Category
                   </label>
                   <div className="admin-category-control">
-                    <select
+                    <DropdownSelect
                       id="admin-product-category"
                       value={draft.category_id}
-                      onChange={(event) =>
-                        updateField("category_id", Number(event.target.value))
-                      }
+                      onChange={(value) => updateField("category_id", Number(value))}
                       required
                       disabled={catalog.categories.length === 0}
-                    >
-                      {catalog.categories.length === 0 ? (
-                        <option value="">No active categories</option>
-                      ) : (
-                        catalog.categories.map((category) => (
-                          <option key={category.id} value={category.id}>
-                            {category.name}
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      options={
+                        catalog.categories.length === 0
+                          ? [{ value: "", label: "No active categories" }]
+                          : catalog.categories.map((category) => ({
+                              value: category.id,
+                              label: category.name,
+                            }))
+                      }
+                    />
                     <button
                       className="admin-category-add-button"
                       type="button"
@@ -1554,18 +1626,46 @@ export default function CatalogAdminPage() {
                                   Flavor image <small>Required</small>
                                 </span>
                                 <div className="admin-flavor-image-upload">
-                                  <div className="admin-flavor-image-upload__preview">
+                                  <div
+                                    className={`admin-flavor-image-upload__preview${hasImage ? " admin-flavor-image-upload__preview--positionable" : ""}`}
+                                    onPointerDown={(event) =>
+                                      hasImage &&
+                                      !isSaving &&
+                                      startFlavorImageDrag(
+                                        flavor.clientKey,
+                                        flavor,
+                                        event,
+                                      )
+                                    }
+                                    onPointerMove={moveFlavorImageWithPointer}
+                                    onPointerUp={finishFlavorImageDrag}
+                                    onPointerCancel={finishFlavorImageDrag}
+                                    role={hasImage ? "img" : undefined}
+                                    aria-label={
+                                      hasImage
+                                        ? `${flavor.name || `Flavor ${index + 1}`} image preview. Drag to reposition while zoomed.`
+                                        : undefined
+                                    }
+                                  >
                                     {hasImage ? (
                                       <img
                                         src={
                                           selectedPreview ||
                                           getProductImageSource({
-                                            name: flavor.name,
+                                            ...flavor,
                                             category: draft.category,
                                             image_url: savedImage,
                                           })
                                         }
                                         alt={`${flavor.name || "Flavor"} preview`}
+                                        draggable="false"
+                                        style={getProductImageFramingStyle(
+                                          {
+                                            ...flavor,
+                                            image_url: selectedPreview || savedImage,
+                                          },
+                                          "contain",
+                                        )}
                                       />
                                     ) : (
                                       <span aria-hidden="true">＋</span>
@@ -1578,7 +1678,10 @@ export default function CatalogAdminPage() {
                                           ? "Flavor image saved"
                                           : "Add an image for this flavor")}
                                     </strong>
-                                    <small>PNG, JPG, or WEBP · up to 5 MB</small>
+                                    <small>
+                                      PNG, JPG, or WEBP · up to 5 MB · portrait images
+                                      display in full
+                                    </small>
                                     <label className="admin-image-upload__button">
                                       <input
                                         type="file"
@@ -1599,6 +1702,98 @@ export default function CatalogAdminPage() {
                                     </label>
                                   </div>
                                 </div>
+                                {hasImage && (
+                                  <div className="admin-image-framing admin-flavor-image-framing">
+                                    <div className="admin-image-framing__heading">
+                                      <div>
+                                        <strong>Adjust this flavor image</strong>
+                                        <p>Drag the preview to reposition after zooming in.</p>
+                                      </div>
+                                      <button
+                                        className="admin-image-framing__reset"
+                                        type="button"
+                                        onClick={() =>
+                                          resetFlavorImagePosition(flavor.clientKey)
+                                        }
+                                        disabled={isSaving}
+                                      >
+                                        Reset
+                                      </button>
+                                    </div>
+                                    <div className="admin-image-framing__controls">
+                                      <label>
+                                        <span>
+                                          Horizontal
+                                          <output>
+                                            {flavor.image_position_x ?? 50}%
+                                          </output>
+                                        </span>
+                                        <input
+                                          type="range"
+                                          min="0"
+                                          max="100"
+                                          step="1"
+                                          value={flavor.image_position_x ?? 50}
+                                          onChange={(event) =>
+                                            updateFlavor(
+                                              flavor.clientKey,
+                                              "image_position_x",
+                                              Number(event.target.value),
+                                            )
+                                          }
+                                          disabled={isSaving}
+                                          aria-label={`${flavor.name || `Flavor ${index + 1}`} image horizontal position`}
+                                        />
+                                      </label>
+                                      <label>
+                                        <span>
+                                          Vertical
+                                          <output>
+                                            {flavor.image_position_y ?? 50}%
+                                          </output>
+                                        </span>
+                                        <input
+                                          type="range"
+                                          min="0"
+                                          max="100"
+                                          step="1"
+                                          value={flavor.image_position_y ?? 50}
+                                          onChange={(event) =>
+                                            updateFlavor(
+                                              flavor.clientKey,
+                                              "image_position_y",
+                                              Number(event.target.value),
+                                            )
+                                          }
+                                          disabled={isSaving}
+                                          aria-label={`${flavor.name || `Flavor ${index + 1}`} image vertical position`}
+                                        />
+                                      </label>
+                                      <label className="admin-flavor-image-framing__zoom">
+                                        <span>
+                                          Zoom
+                                          <output>{flavor.image_zoom ?? 100}%</output>
+                                        </span>
+                                        <input
+                                          type="range"
+                                          min="100"
+                                          max="200"
+                                          step="5"
+                                          value={flavor.image_zoom ?? 100}
+                                          onChange={(event) =>
+                                            updateFlavor(
+                                              flavor.clientKey,
+                                              "image_zoom",
+                                              Number(event.target.value),
+                                            )
+                                          }
+                                          disabled={isSaving}
+                                          aria-label={`${flavor.name || `Flavor ${index + 1}`} image zoom`}
+                                        />
+                                      </label>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                               <button
                                 className="admin-remove-package-button admin-flavor-remove-button"
@@ -1642,6 +1837,7 @@ export default function CatalogAdminPage() {
                 <label className="admin-switch">
                   <input
                     type="checkbox"
+                    role="switch"
                     checked={draft.is_active}
                     onChange={(event) =>
                       updateField("is_active", event.target.checked)
@@ -1752,11 +1948,12 @@ export default function CatalogAdminPage() {
                           <span>
                             {option.is_active ? "Available to customers" : "Hidden from customers"}
                           </span>
-                          <div>
-                            {option.id !== null && (
-                              <label className="admin-package-toggle">
+                          <div className="admin-package-toggle-row">
+                            {option.id !== null ? (
+                              <label className="admin-switch admin-switch--compact">
                                 <input
                                   type="checkbox"
+                                  role="switch"
                                   checked={option.is_active}
                                   onChange={(event) =>
                                     updatePackage(
@@ -1769,31 +1966,16 @@ export default function CatalogAdminPage() {
                                 />
                                 <span aria-hidden="true" />
                               </label>
+                            ) : (
+                              <button
+                                className="admin-remove-package-button"
+                                type="button"
+                                onClick={() => removePackage(option)}
+                                aria-label={`Remove package ${index + 1}`}
+                              >
+                                Remove
+                              </button>
                             )}
-                            <button
-                              className="admin-remove-package-button"
-                              type="button"
-                              onClick={() =>
-                                option.id !== null
-                                  ? updatePackage(
-                                      option.clientKey,
-                                      "is_active",
-                                      !option.is_active,
-                                    )
-                                  : removePackage(option)
-                              }
-                              aria-label={
-                                option.id !== null
-                                  ? `${option.is_active ? "Hide" : "Show"} ${option.name || "saved package"}`
-                                  : `Remove package ${index + 1}`
-                              }
-                            >
-                              {option.id !== null
-                                ? option.is_active
-                                  ? "Hide package"
-                                  : "Show package"
-                                : "Remove"}
-                            </button>
                           </div>
                         </div>
                       </fieldset>

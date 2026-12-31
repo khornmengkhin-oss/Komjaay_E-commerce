@@ -5,6 +5,7 @@ import {
   updateCartItemQuantity,
 } from "../../api/client.js";
 import { getProductImageSource } from "../../utils/productPresentation.js";
+import { getProductImageFramingStyle } from "../../utils/productImageFraming.js";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
@@ -198,7 +199,17 @@ export default function Cart({ isAuthenticated }) {
                             : `${item.product_name} product`
                         }
                         width="64"
-                        height="78"
+                        height="96"
+                        style={getProductImageFramingStyle(
+                          {
+                            image_url:
+                              item.flavor_image_url || item.product_image_url,
+                            image_position_x: item.flavor_image_position_x,
+                            image_position_y: item.flavor_image_position_y,
+                            image_zoom: item.flavor_image_zoom,
+                          },
+                          item.flavor_image_url ? "contain" : undefined,
+                        )}
                       />
                     </div>
                     <div className="cart-item__details">
@@ -260,8 +271,13 @@ export default function Cart({ isAuthenticated }) {
                   </div>
 
                   <div className="cart-item__subtotal">
-                    <span>Item subtotal</span>
-                    <strong>{formatPrice(item.line_subtotal)}</strong>
+                    <span>{item.discount_amount > 0 ? "After discount" : "Item subtotal"}</span>
+                    <strong>{formatPrice(item.line_total ?? item.line_subtotal)}</strong>
+                    {item.discount_amount > 0 && (
+                      <small className="cart-item__discount">
+                        Subtotal {formatPrice(item.line_subtotal)} · {item.discount_percent}% discount · save {formatPrice(item.discount_amount)}
+                      </small>
+                    )}
                   </div>
                 </article>
               );
@@ -277,12 +293,18 @@ export default function Cart({ isAuthenticated }) {
               </span>
               <strong>{formatPrice(cart.subtotal)}</strong>
             </div>
+            {cart.discount_total > 0 && (
+              <div className="cart-summary__row cart-summary__row--discount">
+                <span>Business discount</span>
+                <strong>−{formatPrice(cart.discount_total)}</strong>
+              </div>
+            )}
             <div className="cart-summary__total">
-              <span>Subtotal</span>
-              <strong>{formatPrice(cart.subtotal)}</strong>
+              <span>{cart.discount_total > 0 ? "After discounts" : "Subtotal"}</span>
+              <strong>{formatPrice(cart.discounted_subtotal ?? cart.subtotal)}</strong>
             </div>
             <p className="cart-summary__note">
-              Your cart is saved to your account and will be here when you return.
+              Your cart is saved to your account. Delivery fees are shown at checkout.
             </p>
             <a className="hero-button cart-checkout-button" href="/checkout">
               Continue to checkout <span aria-hidden="true">↗</span>

@@ -5,6 +5,7 @@ import sqlite3
 from flask import Blueprint, g, request
 
 from ..db import get_db
+from ..services.notifications import create_notification, notify_admins
 from .auth import admin_required, login_required
 
 bp = Blueprint("business", __name__, url_prefix="/api/business")
@@ -133,6 +134,10 @@ def submit_application():
             f"SELECT {APPLICATION_FIELDS} FROM business_applications WHERE id = ?",
             (cursor.lastrowid,),
         ).fetchone()
+        notify_admins(
+            f"New business application from {details['company_name']} is ready for review.",
+            business_application_id=application["id"],
+        )
         db.commit()
     except sqlite3.IntegrityError:
         db.rollback()
@@ -212,6 +217,12 @@ def review_application(application_id):
         application = _admin_application_query(
             "WHERE application.id = ?", (application_id,)
         ).fetchone()
+        create_notification(
+            application["customer_id"],
+            f"Your business application for {application['company_name']} was "
+            f"{decision.lower()}.",
+            business_application_id=application_id,
+        )
         db.commit()
     except Exception:
         db.rollback()

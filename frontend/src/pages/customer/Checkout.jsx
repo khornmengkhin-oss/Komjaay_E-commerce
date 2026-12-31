@@ -4,6 +4,7 @@ import {
   getDeliveryAreas,
   submitOrder,
 } from "../../api/client.js";
+import DropdownSelect from "../../components/DropdownSelect.jsx";
 
 const PENDING_CHECKOUT_KEY = "komjaay.pending-checkout.v1";
 const priceFormatter = new Intl.NumberFormat("en-US", {
@@ -380,20 +381,21 @@ export default function Checkout({ isAuthenticated, userId }) {
                 <div className="checkout-delivery-fields">
                   <label className="checkout-field" htmlFor="delivery-area">
                     <span>Delivery area</span>
-                    <select
+                    <DropdownSelect
                       id="delivery-area"
                       required
                       value={form.deliveryAreaId}
                       disabled={isQuoting || isSubmitting}
-                      onChange={(event) => updateForm("deliveryAreaId", event.target.value)}
-                    >
-                      <option value="">Choose an area</option>
-                      {deliveryAreas.map((area) => (
-                        <option key={area.id} value={area.id}>
-                          {area.name} · {formatPrice(area.fee)} delivery
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => updateForm("deliveryAreaId", value)}
+                      options={[
+                        { value: "", label: "Choose an area", disabled: true },
+                        ...deliveryAreas.map((area) => ({
+                          value: String(area.id),
+                          label: area.name,
+                          description: `${formatPrice(area.fee)} delivery`,
+                        })),
+                      ]}
+                    />
                   </label>
                   <label className="checkout-field" htmlFor="delivery-address">
                     <span>Delivery address</span>
@@ -437,8 +439,13 @@ export default function Checkout({ isAuthenticated, userId }) {
                             {item.flavor_name ? `${item.flavor_name} · ` : ""}
                             {item.option_name} · {item.quantity} {item.quantity === 1 ? "package" : "packages"}
                           </span>
+                          {item.discount_amount > 0 && (
+                            <small className="checkout-quote__discount-note">
+                              Subtotal {formatPrice(item.line_subtotal)} · {item.discount_percent}% quantity discount · save {formatPrice(item.discount_amount)}
+                            </small>
+                          )}
                         </div>
-                        <strong>{formatPrice(item.line_subtotal)}</strong>
+                        <strong>{formatPrice(item.line_total ?? item.line_subtotal)}</strong>
                       </div>
                     ))}
                   </div>
@@ -446,6 +453,12 @@ export default function Checkout({ isAuthenticated, userId }) {
                     <span>Subtotal</span>
                     <strong>{formatPrice(quote.subtotal)}</strong>
                   </div>
+                  {quote.discount_total > 0 && (
+                    <div className="checkout-quote__row checkout-quote__row--discount">
+                      <span>Quantity discounts</span>
+                      <strong>−{formatPrice(quote.discount_total)}</strong>
+                    </div>
+                  )}
                   <div className="checkout-quote__row">
                     <span>Delivery</span>
                     <strong>{quote.fulfillment_method === "pickup" ? "Pickup" : formatPrice(quote.delivery_fee)}</strong>

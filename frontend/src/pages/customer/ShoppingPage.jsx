@@ -7,6 +7,8 @@ import {
   updateCartItemQuantity,
 } from "../../api/client.js";
 import { formatPrice, getProductImageSource } from "../../utils/productPresentation.js";
+import { getProductImageFramingStyle } from "../../utils/productImageFraming.js";
+import ProductImage from "../../components/ProductImage.jsx";
 
 export default function ShoppingPage({ isAuthenticated, productId }) {
   const [products, setProducts] = useState([]);
@@ -204,7 +206,7 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
           <h1>This drink is no longer available.</h1>
           <p>Choose another drink from the shop to keep browsing.</p>
           <a className="hero-button" href="/#product-catalog">
-            Browse drinks <span aria-hidden="true">↗</span>
+            Return to shop <span aria-hidden="true">↗</span>
           </a>
         </section>
       </main>
@@ -222,37 +224,16 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
           <h1>Shop drinks</h1>
           <p>Choose a package and keep your order close while you browse.</p>
         </div>
-        <label className="shopping-product-picker">
-          <span>Browse drinks</span>
-          <select
-            value={selectedProductId ?? ""}
-            onChange={(event) => {
-              setSelectedProductId(Number(event.target.value));
-              setActionMessage("");
-              setAddActionError("");
-            }}
-          >
-            {products.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} · {item.category}
-              </option>
-            ))}
-          </select>
-        </label>
       </header>
 
       <div className="shopping-layout">
         <section className="shopping-main" aria-label={`${product.name} details`}>
           <article className="shopping-product-card">
             <div className="shopping-product-intro">
-              <div className="shopping-product-image">
-                <img
-                  src={getProductImageSource(product)}
-                  alt={`${product.name} product`}
-                  width="180"
-                  height="220"
-                />
-              </div>
+              <ProductImage
+                product={product}
+                className="shopping-product-image"
+              />
               <div className="shopping-product-copy">
                 <p className="shopping-product-category">{product.category}</p>
                 <h2>{product.name}</h2>
@@ -317,13 +298,23 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                                     name: flavor.name,
                                     category: product.category,
                                     image_url: flavor.image_url,
+                                    image_position_x: flavor.image_position_x,
+                                    image_position_y: flavor.image_position_y,
+                                    image_zoom: flavor.image_zoom,
                                   })
                                 : getProductImageSource(product)
                             }
                             alt=""
-                            width="72"
-                            height="88"
+                            width="120"
+                            height="180"
                             loading="lazy"
+                            style={getProductImageFramingStyle(
+                              {
+                                ...flavor,
+                                image_url: flavor.image_url || product.image_url,
+                              },
+                              "contain",
+                            )}
                           />
                         </span>
                         <span className="shopping-flavor-copy">
@@ -517,8 +508,20 @@ export default function ShoppingPage({ isAuthenticated, productId }) {
                                 itemProduct?.image_url,
                             })}
                             alt={item.flavor_name ? `${item.flavor_name} flavor` : ""}
-                            width="46"
-                            height="58"
+                            width="64"
+                            height="96"
+                            style={getProductImageFramingStyle(
+                              {
+                                image_url:
+                                  item.flavor_image_url ||
+                                  item.product_image_url ||
+                                  itemProduct?.image_url,
+                                image_position_x: item.flavor_image_position_x,
+                                image_position_y: item.flavor_image_position_y,
+                                image_zoom: item.flavor_image_zoom,
+                              },
+                              item.flavor_image_url ? "contain" : undefined,
+                            )}
                           />
                         ) : (
                           <span aria-hidden="true">{item.product_name?.[0] ?? "D"}</span>
