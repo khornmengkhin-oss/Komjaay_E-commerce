@@ -30,6 +30,15 @@ function createPackageDraft() {
   };
 }
 
+function createFlavorDraft() {
+  return {
+    id: null,
+    clientKey: `flavor-${Math.random().toString(36).slice(2)}`,
+    name: "",
+    image_url: null,
+  };
+}
+
 function createProductDraft(categoryId = "") {
   return {
     name: "",
@@ -44,6 +53,7 @@ function createProductDraft(categoryId = "") {
     stock_units: 0,
     is_active: true,
     options: [createPackageDraft()],
+    flavors: [],
   };
 }
 
@@ -53,6 +63,10 @@ function toDraft(product) {
     options: product.options.map((option) => ({
       ...option,
       clientKey: `saved-${option.id}`,
+    })),
+    flavors: (product.flavors ?? []).map((flavor) => ({
+      ...flavor,
+      clientKey: `saved-flavor-${flavor.id}`,
     })),
   };
 }
@@ -71,6 +85,8 @@ export default function CatalogAdminPage() {
   const [notice, setNotice] = useState("");
   const [selectedImage, setSelectedImage] = useState(null);
   const [selectedImagePreview, setSelectedImagePreview] = useState("");
+  const [selectedFlavorImages, setSelectedFlavorImages] = useState({});
+  const [flavorImagePreviews, setFlavorImagePreviews] = useState({});
   const [selectedProductIds, setSelectedProductIds] = useState(() => new Set());
   const [productsToRemove, setProductsToRemove] = useState([]);
   const [isRemovingProduct, setIsRemovingProduct] = useState(false);
@@ -93,6 +109,17 @@ export default function CatalogAdminPage() {
     setSelectedImagePreview(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [selectedImage]);
+
+  useEffect(() => {
+    const previews = Object.fromEntries(
+      Object.entries(selectedFlavorImages).map(([clientKey, image]) => [
+        clientKey,
+        URL.createObjectURL(image),
+      ]),
+    );
+    setFlavorImagePreviews(previews);
+    return () => Object.values(previews).forEach((url) => URL.revokeObjectURL(url));
+  }, [selectedFlavorImages]);
 
   useEffect(() => {
     let ignoreResult = false;
@@ -141,6 +168,9 @@ export default function CatalogAdminPage() {
         product.name.toLowerCase().includes(query) ||
         product.family_name?.toLowerCase().includes(query) ||
         product.flavor_name?.toLowerCase().includes(query) ||
+        product.flavors?.some((flavor) =>
+          flavor.name.toLowerCase().includes(query),
+        ) ||
         product.category.toLowerCase().includes(query) ||
         product.options.some((option) =>
           option.name.toLowerCase().includes(query),
@@ -179,6 +209,7 @@ export default function CatalogAdminPage() {
     setEditingId(null);
     setDraft(createProductDraft(catalog.categories[0]?.id ?? ""));
     setSelectedImage(null);
+    setSelectedFlavorImages({});
     setProductsToRemove([]);
     setRemoveError("");
     setFormError("");
@@ -189,40 +220,11 @@ export default function CatalogAdminPage() {
     setCategoryCreateError("");
   }
 
-  function startNewFlavor() {
-    const familyName = draft?.family_name?.trim();
-    if (!familyName) return;
-
-    const packageDrafts = draft.options
-      .filter((option) => option.is_active)
-      .map((option) => ({
-        ...createPackageDraft(),
-        name: option.name,
-        package_size: option.package_size,
-        price: option.price,
-      }));
-
-    setEditingId(null);
-    setDraft({
-      ...createProductDraft(draft.category_id),
-      family_name: familyName,
-      description: draft.description,
-      options: packageDrafts.length > 0 ? packageDrafts : [createPackageDraft()],
-    });
-    setSelectedImage(null);
-    setProductsToRemove([]);
-    setRemoveError("");
-    setFormError("");
-    setNotice("");
-    setIsAddingCategory(false);
-    setNewCategoryName("");
-    setCategoryCreateError("");
-  }
-
   function startEditing(product) {
     setEditingId(product.id);
     setDraft(toDraft(product));
     setSelectedImage(null);
+    setSelectedFlavorImages({});
     setProductsToRemove([]);
     setRemoveError("");
     setFormError("");
@@ -273,6 +275,7 @@ export default function CatalogAdminPage() {
         setEditingId(null);
         setDraft(createProductDraft(catalog.categories[0]?.id ?? ""));
         setSelectedImage(null);
+        setSelectedFlavorImages({});
       }
     } catch (error) {
       setRemoveError(
@@ -358,6 +361,59 @@ export default function CatalogAdminPage() {
 
   function updateField(field, value) {
     setDraft((current) => ({ ...current, [field]: value }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function addFlavor() {
+    setDraft((current) => ({
+      ...current,
+      flavors: [...current.flavors, createFlavorDraft()],
+    }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function updateFlavor(clientKey, field, value) {
+    setDraft((current) => ({
+      ...current,
+      flavors: current.flavors.map((flavor) =>
+        flavor.clientKey === clientKey ? { ...flavor, [field]: value } : flavor,
+      ),
+    }));
+    setFormError("");
+    setNotice("");
+  }
+
+  function removeFlavor(clientKey) {
+    setDraft((current) => ({
+      ...current,
+      flavors: current.flavors.filter((flavor) => flavor.clientKey !== clientKey),
+    }));
+    setSelectedFlavorImages((current) => {
+      const next = { ...current };
+      delete next[clientKey];
+      return next;
+    });
+    setFormError("");
+    setNotice("");
+  }
+
+  function handleFlavorImageSelection(clientKey, event) {
+    const image = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!image) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
+      setFormError("Choose a PNG, JPG, or WEBP image for each flavor.");
+      return;
+    }
+    if (image.size > 5 * 1024 * 1024) {
+      setFormError("Flavor images must be 5 MB or smaller.");
+      return;
+    }
+
+    setSelectedFlavorImages((current) => ({ ...current, [clientKey]: image }));
     setFormError("");
     setNotice("");
   }
@@ -496,8 +552,8 @@ export default function CatalogAdminPage() {
 
     const product = {
       name: draft.name.trim(),
-      family_name: draft.family_name.trim(),
-      flavor_name: draft.flavor_name.trim(),
+      family_name: (draft.family_name ?? "").trim(),
+      flavor_name: (draft.flavor_name ?? "").trim(),
       description: draft.description.trim(),
       category_id: Number(draft.category_id),
       stock_units: Number(draft.stock_units),
@@ -505,6 +561,7 @@ export default function CatalogAdminPage() {
       image_position_x: Number(draft.image_position_x),
       image_position_y: Number(draft.image_position_y),
       image_zoom: Number(draft.image_zoom),
+      flavors: draft.flavors.map(({ id, name }) => ({ id, name: name.trim() })),
       options: draft.options.map(
         ({ id, name, package_size, price, is_active }) => ({
           id,
@@ -515,12 +572,16 @@ export default function CatalogAdminPage() {
         }),
       ),
     };
+    const flavorImages = draft.flavors.flatMap((flavor, index) => {
+      const file = selectedFlavorImages[flavor.clientKey];
+      return file ? [{ index, file }] : [];
+    });
 
     setIsSaving(true);
     try {
       const result = editingId
-        ? await updateProduct(editingId, product, selectedImage)
-        : await createProduct(product, selectedImage);
+        ? await updateProduct(editingId, product, selectedImage, flavorImages)
+        : await createProduct(product, selectedImage, flavorImages);
       setSelectedImage(null);
       setDraft((current) =>
         current ? { ...current, image_url: result.image_url ?? null } : current,
@@ -539,6 +600,7 @@ export default function CatalogAdminPage() {
       );
 
       setCatalog(latestCatalog);
+      setSelectedFlavorImages({});
       setSelectedProductIds((current) =>
         new Set(
           [...current].filter((id) =>
@@ -907,11 +969,17 @@ export default function CatalogAdminPage() {
                                 <div>
                                   <strong>{product.name}</strong>
                                   <span>{product.category}</span>
-                                  {product.flavor_name && (
+                                  {product.flavors?.length > 0 ? (
+                                    <span>
+                                      {product.flavors
+                                        .map((flavor) => flavor.name)
+                                        .join(" · ")}
+                                    </span>
+                                  ) : product.flavor_name ? (
                                     <span>
                                       {product.family_name} · {product.flavor_name}
                                     </span>
-                                  )}
+                                  ) : null}
                                 </div>
                               </div>
                             </td>
@@ -1039,19 +1107,6 @@ export default function CatalogAdminPage() {
             </div>
             {editingId && (
               <div className="admin-editor-actions">
-                {catalog.products.find((item) => item.id === editingId)
-                  ?.family_name && (
-                    <button
-                      className="admin-editor-new-button"
-                      type="button"
-                      onClick={startNewFlavor}
-                      disabled={
-                        isRemovingProduct || isCreatingCategory || isSaving
-                      }
-                    >
-                      <span aria-hidden="true">＋</span> Add flavor
-                    </button>
-                  )}
                 <button
                   className="admin-editor-new-button"
                   type="button"
@@ -1092,36 +1147,6 @@ export default function CatalogAdminPage() {
                     maxLength={120}
                     required
                   />
-                </label>
-                <label className="admin-form-field">
-                  <span>Flavor family <small>Optional</small></span>
-                  <input
-                    type="text"
-                    value={draft.family_name ?? ""}
-                    onChange={(event) =>
-                      updateField("family_name", event.target.value)
-                    }
-                    placeholder="e.g. Jinro"
-                    maxLength={120}
-                  />
-                  <small className="admin-field-help">
-                    Products in the same family appear together.
-                  </small>
-                </label>
-                <label className="admin-form-field">
-                  <span>Flavor <small>Optional</small></span>
-                  <input
-                    type="text"
-                    value={draft.flavor_name ?? ""}
-                    onChange={(event) =>
-                      updateField("flavor_name", event.target.value)
-                    }
-                    placeholder="e.g. Original, Apple, Peach"
-                    maxLength={80}
-                  />
-                  <small className="admin-field-help">
-                    Give each flavor its own product image and stock.
-                  </small>
                 </label>
                 <div className="admin-form-field admin-category-field">
                   <label
@@ -1255,15 +1280,13 @@ export default function CatalogAdminPage() {
                 </label>
                 <div className="admin-image-field admin-form-field--wide">
                   <span className="admin-image-field__label">
-                    {draft.family_name?.trim() ? "Flavor image" : "Product image"}{" "}
+                    Product image{" "}
                     <small>Optional</small>
                   </span>
-                  {draft.family_name?.trim() && (
-                    <p className="admin-field-help">
-                      This flavor’s image appears in the flavor picker and on its
-                      product card.
-                    </p>
-                  )}
+                  <p className="admin-field-help">
+                    This is the main image customers see while browsing the catalog.
+                    Flavor images are managed separately below.
+                  </p>
                   <div className="admin-image-upload">
                     <div
                       className={
@@ -1306,12 +1329,8 @@ export default function CatalogAdminPage() {
                         {selectedImage
                           ? selectedImage.name
                           : draft.image_url
-                            ? draft.family_name?.trim()
-                              ? "Flavor image saved"
-                              : "Product image saved"
-                            : draft.family_name?.trim()
-                              ? "Add an image for this flavor"
-                              : "Add a photo to this product card"}
+                            ? "Product image saved"
+                            : "Add a photo to this product card"}
                       </strong>
                       <p>
                         PNG, JPG, or WEBP · up to 5 MB
@@ -1326,20 +1345,14 @@ export default function CatalogAdminPage() {
                           onChange={handleImageSelection}
                           disabled={isSaving}
                           aria-label={
-                            draft.family_name?.trim()
-                              ? draft.image_url
-                                ? "Replace flavor image"
-                                : "Upload flavor image"
-                              : draft.image_url
-                                ? "Replace product image"
-                                : "Upload product image"
+                            draft.image_url
+                              ? "Replace product image"
+                              : "Upload product image"
                           }
                         />
                         <span>
                           {selectedImage || draft.image_url
-                            ? draft.family_name?.trim()
-                              ? "Change flavor image"
-                              : "Choose another image"
+                            ? "Choose another image"
                             : "Choose image"}
                         </span>
                       </label>
@@ -1420,6 +1433,129 @@ export default function CatalogAdminPage() {
                     </div>
                   )}
                 </div>
+                <section
+                  className="admin-flavor-editor admin-form-field--wide"
+                  aria-labelledby="admin-flavor-editor-title"
+                >
+                  <div className="admin-flavor-editor__heading">
+                    <div>
+                      <p className="admin-panel__eyebrow">Product variations</p>
+                      <h3 id="admin-flavor-editor-title">Flavors</h3>
+                      <p>
+                        Add as many as you need. Every flavor has its own name and
+                        image; the main product image above stays on the catalog card.
+                      </p>
+                    </div>
+                    <button
+                      className="admin-add-package-button"
+                      type="button"
+                      onClick={addFlavor}
+                      disabled={isSaving}
+                    >
+                      <span aria-hidden="true">＋</span> Add flavor
+                    </button>
+                  </div>
+                  {draft.flavors.length === 0 ? (
+                    <div className="admin-flavor-empty">
+                      No flavors added yet. Add a flavor to create its image upload
+                      placeholder.
+                    </div>
+                  ) : (
+                    <div className="admin-flavor-list">
+                      {draft.flavors.map((flavor, index) => {
+                        const selectedPreview =
+                          flavorImagePreviews[flavor.clientKey] ?? "";
+                        const savedImage = flavor.image_url ?? "";
+                        const hasImage = Boolean(selectedPreview || savedImage);
+                        const selectedFile = selectedFlavorImages[flavor.clientKey];
+                        return (
+                          <fieldset className="admin-flavor-card" key={flavor.clientKey}>
+                            <legend>Flavor {index + 1}</legend>
+                            <div className="admin-flavor-card__body">
+                              <label className="admin-form-field">
+                                <span>Flavor name</span>
+                                <input
+                                  type="text"
+                                  value={flavor.name}
+                                  onChange={(event) =>
+                                    updateFlavor(
+                                      flavor.clientKey,
+                                      "name",
+                                      event.target.value,
+                                    )
+                                  }
+                                  placeholder="e.g. Apple, Peach, Original"
+                                  maxLength={80}
+                                  required
+                                  disabled={isSaving}
+                                />
+                              </label>
+                              <div className="admin-flavor-image-field">
+                                <span className="admin-flavor-image-field__label">
+                                  Flavor image <small>Required</small>
+                                </span>
+                                <div className="admin-flavor-image-upload">
+                                  <div className="admin-flavor-image-upload__preview">
+                                    {hasImage ? (
+                                      <img
+                                        src={
+                                          selectedPreview ||
+                                          getProductImageSource({
+                                            name: flavor.name,
+                                            category: draft.category,
+                                            image_url: savedImage,
+                                          })
+                                        }
+                                        alt={`${flavor.name || "Flavor"} preview`}
+                                      />
+                                    ) : (
+                                      <span aria-hidden="true">＋</span>
+                                    )}
+                                  </div>
+                                  <div className="admin-flavor-image-upload__content">
+                                    <strong>
+                                      {selectedFile?.name ||
+                                        (savedImage
+                                          ? "Flavor image saved"
+                                          : "Add an image for this flavor")}
+                                    </strong>
+                                    <small>PNG, JPG, or WEBP · up to 5 MB</small>
+                                    <label className="admin-image-upload__button">
+                                      <input
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        onChange={(event) =>
+                                          handleFlavorImageSelection(
+                                            flavor.clientKey,
+                                            event,
+                                          )
+                                        }
+                                        required={!savedImage && !selectedFile}
+                                        disabled={isSaving}
+                                        aria-label={`Upload image for ${flavor.name || `flavor ${index + 1}`}`}
+                                      />
+                                      <span>
+                                        {hasImage ? "Change flavor image" : "Choose image"}
+                                      </span>
+                                    </label>
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                className="admin-remove-package-button admin-flavor-remove-button"
+                                type="button"
+                                onClick={() => removeFlavor(flavor.clientKey)}
+                                disabled={isSaving}
+                              >
+                                Remove flavor
+                              </button>
+                            </div>
+                          </fieldset>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
               </div>
 
               <div className="admin-product-visibility">

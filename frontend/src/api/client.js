@@ -257,13 +257,19 @@ export function createProductCategory(name) {
 }
 
 /** Create a product and its package options as an administrator. */
-export function createProduct(product, imageFile = null) {
-  return saveProductRequest("/products", "POST", product, imageFile);
+export function createProduct(product, imageFile = null, flavorImages = []) {
+  return saveProductRequest("/products", "POST", product, imageFile, flavorImages);
 }
 
 /** Update a product and its package options as an administrator. */
-export function updateProduct(productId, product, imageFile = null) {
-  return saveProductRequest(`/products/${productId}`, "PUT", product, imageFile);
+export function updateProduct(productId, product, imageFile = null, flavorImages = []) {
+  return saveProductRequest(
+    `/products/${productId}`,
+    "PUT",
+    product,
+    imageFile,
+    flavorImages,
+  );
 }
 
 /** Hide a product from the public shop while preserving its history. */
@@ -279,12 +285,15 @@ export function removeProducts(productIds) {
   });
 }
 
-function saveProductRequest(path, method, product, imageFile = null) {
+function saveProductRequest(path, method, product, imageFile = null, flavorImages = []) {
   let body = JSON.stringify(product);
-  if (imageFile) {
+  if (imageFile || flavorImages.length > 0) {
     body = new FormData();
     body.set("product", JSON.stringify(product));
-    body.set("image", imageFile);
+    if (imageFile) body.set("image", imageFile);
+    for (const { index, file } of flavorImages) {
+      body.set(`flavor-${index}`, file);
+    }
   }
 
   return apiRequest(path, { method, body });

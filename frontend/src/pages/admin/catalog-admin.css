@@ -701,6 +701,149 @@
   background: var(--surface-soft);
 }
 
+.admin-flavor-editor {
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 19px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-flavor-editor__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 13px;
+}
+
+.admin-flavor-editor__heading h3 {
+  margin: 2px 0 5px;
+  color: var(--ink);
+  font-size: 1.1rem;
+}
+
+.admin-flavor-editor__heading p:last-child {
+  max-width: 490px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.admin-flavor-empty {
+  padding: 13px 14px;
+  border: 1px dashed #dfc8c9;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.admin-flavor-list {
+  display: grid;
+  gap: 11px;
+}
+
+.admin-flavor-card {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #fffafa;
+}
+
+.admin-flavor-card legend {
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 730;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.admin-flavor-card__body {
+  display: grid;
+  gap: 11px;
+}
+
+.admin-flavor-image-field {
+  display: grid;
+  gap: 7px;
+}
+
+.admin-flavor-image-field__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.77rem;
+  font-weight: 650;
+}
+
+.admin-flavor-image-field__label small {
+  color: var(--brand);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.admin-flavor-image-upload {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: white;
+}
+
+.admin-flavor-image-upload__preview {
+  width: 76px;
+  height: 86px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #eadadc;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: var(--brand);
+  font-size: 1.5rem;
+}
+
+.admin-flavor-image-upload__preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.admin-flavor-image-upload__content {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.admin-flavor-image-upload__content strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+.admin-flavor-image-upload__content > small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.admin-flavor-remove-button {
+  justify-self: end;
+  min-height: 32px;
+  padding: 0 9px;
+  font-size: 0.76rem;
+}
+
 @media (max-width: 980px) {
   .admin-workspace {
     grid-template-columns: 1fr;
@@ -752,5 +895,14 @@
 
   .admin-selection-toolbar > div {
     justify-content: flex-end;
+  }
+
+  .admin-flavor-editor__heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-flavor-editor__heading .admin-add-package-button {
+    align-self: flex-start;
   }
 }

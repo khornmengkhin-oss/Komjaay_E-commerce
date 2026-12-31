@@ -42,6 +42,7 @@ def _validate_product(data):
     image_position_y = data.get("image_position_y", 50)
     image_zoom = data.get("image_zoom", 100)
     options = data.get("options")
+    flavors = data.get("flavors", [])
 
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
         return None, "Product name is required and must be 120 characters or fewer."
@@ -69,6 +70,8 @@ def _validate_product(data):
         return None, "Image zoom must be between 100 and 200."
     if not isinstance(options, list) or not options:
         return None, "Add at least one package option before saving."
+    if not isinstance(flavors, list):
+        return None, "Flavor options must be a list."
 
     normalized_options = []
     option_names = set()
@@ -117,6 +120,34 @@ def _validate_product(data):
             }
         )
 
+    normalized_flavors = []
+    flavor_names = set()
+    flavor_ids = set()
+    for flavor in flavors:
+        if not isinstance(flavor, dict):
+            return None, "Each flavor needs a name and its own image."
+        flavor_id = flavor.get("id")
+        flavor_name = flavor.get("name")
+        if flavor_id is not None and not _valid_integer(flavor_id, minimum=1):
+            return None, "Flavor IDs must be valid whole numbers."
+        if flavor_id is not None and flavor_id in flavor_ids:
+            return None, "A flavor can only appear once."
+        if flavor_id is not None:
+            flavor_ids.add(flavor_id)
+        if (
+            not isinstance(flavor_name, str)
+            or not flavor_name.strip()
+            or len(flavor_name.strip()) > 80
+        ):
+            return None, "Every flavor needs a name of 80 characters or fewer."
+        normalized_child_flavor_name = flavor_name.strip()
+        if normalized_child_flavor_name.casefold() in flavor_names:
+            return None, "Flavor names must be unique for this product."
+        flavor_names.add(normalized_child_flavor_name.casefold())
+        normalized_flavors.append(
+            {"id": flavor_id, "name": normalized_child_flavor_name}
+        )
+
     return {
         "name": name.strip(),
         "family_name": normalized_family_name,
@@ -129,6 +160,7 @@ def _validate_product(data):
         "image_position_y": image_position_y,
         "image_zoom": image_zoom,
         "options": normalized_options,
+        "flavors": normalized_flavors,
     }, None
 
 
@@ -204,7 +236,9 @@ def _remove_saved_product_image(image_url):
     _remove_uploaded_image(image_path)
 
 
-def _save_product(product_id, data, uploaded_image=None):
+def _save_product(
+    product_id, data, uploaded_image=None, uploaded_flavor_images=None
+):
     normalized, error = _validate_product(data)
     if error:
         return {"error": error}, 400
@@ -212,7 +246,9 @@ def _save_product(product_id, data, uploaded_image=None):
         return {"error": "Choose one of the active seeded categories."}, 400
 
     db = get_db()
+    uploaded_flavor_images = uploaded_flavor_images or {}
     previous_image_url = None
+    existing_flavors = {}
     if product_id is not None:
         product = db.execute(
             "SELECT id, image_url FROM products WHERE id = ?", (product_id,)
@@ -220,6 +256,13 @@ def _save_product(product_id, data, uploaded_image=None):
         if product is None:
             return {"error": "That product could not be found."}, 404
         previous_image_url = product["image_url"]
+        existing_flavors = {
+            row["id"]: dict(row)
+            for row in db.execute(
+                "SELECT id, name, image_url FROM product_flavors WHERE product_id = ?",
+                (product_id,),
+            ).fetchall()
+        }
 
         existing_option_ids = {
             row["id"]
@@ -236,8 +279,29 @@ def _save_product(product_id, data, uploaded_image=None):
     elif any(option["id"] is not None for option in normalized["options"]):
         return {"error": "New products cannot use existing package option IDs."}, 400
 
+    if any(
+        flavor["id"] is not None and flavor["id"] not in existing_flavors
+        for flavor in normalized["flavors"]
+    ):
+        return {"error": "A flavor does not belong to this product."}, 400
+    if product_id is None and any(
+        flavor["id"] is not None for flavor in normalized["flavors"]
+    ):
+        return {"error": "New products cannot use existing flavor IDs."}, 400
+
+    for index, flavor in enumerate(normalized["flavors"]):
+        uploaded_flavor = uploaded_flavor_images.get(str(index))
+        if flavor["id"] is None and (
+            uploaded_flavor is None or not uploaded_flavor.filename
+        ):
+            return {
+                "error": f"Upload an image for the {flavor['name']} flavor."
+            }, 400
+
     image_url = previous_image_url
     new_image_path = None
+    new_flavor_image_paths = []
+    retired_flavor_image_urls = []
     if uploaded_image is not None and uploaded_image.filename:
         image_bytes, extension, image_error = _uploaded_image_bytes(uploaded_image)
         if image_error:
@@ -248,6 +312,54 @@ def _save_product(product_id, data, uploaded_image=None):
             return {"error": "The image could not be saved. Please try again."}, 500
 
     try:
+        prepared_flavors = []
+        submitted_flavor_ids = set()
+        for index, flavor in enumerate(normalized["flavors"]):
+            previous_flavor = existing_flavors.get(flavor["id"])
+            flavor_image_url = (
+                previous_flavor["image_url"] if previous_flavor else None
+            )
+            uploaded_flavor = uploaded_flavor_images.get(str(index))
+            if uploaded_flavor is not None and uploaded_flavor.filename:
+                image_bytes, extension, image_error = _uploaded_image_bytes(
+                    uploaded_flavor
+                )
+                if image_error:
+                    _remove_uploaded_image(new_image_path)
+                    for image_path in new_flavor_image_paths:
+                        _remove_uploaded_image(image_path)
+                    return {"error": image_error}, 400
+                try:
+                    flavor_image_url, flavor_image_path = _store_product_image(
+                        image_bytes, extension
+                    )
+                except OSError:
+                    _remove_uploaded_image(new_image_path)
+                    for image_path in new_flavor_image_paths:
+                        _remove_uploaded_image(image_path)
+                    return {
+                        "error": "A flavor image could not be saved. Please try again."
+                    }, 500
+                new_flavor_image_paths.append(flavor_image_path)
+                if previous_flavor:
+                    retired_flavor_image_urls.append(previous_flavor["image_url"])
+            elif flavor_image_url is None:
+                _remove_uploaded_image(new_image_path)
+                for image_path in new_flavor_image_paths:
+                    _remove_uploaded_image(image_path)
+                return {
+                    "error": f"Upload an image for the {flavor['name']} flavor."
+                }, 400
+            if flavor["id"] is not None:
+                submitted_flavor_ids.add(flavor["id"])
+            prepared_flavors.append(
+                {
+                    **flavor,
+                    "image_url": flavor_image_url,
+                    "sort_order": index,
+                }
+            )
+
         if product_id is None:
             cursor = db.execute(
                 """
@@ -334,10 +446,58 @@ def _save_product(product_id, data, uploaded_image=None):
                     ),
                 )
 
+        for flavor in existing_flavors.values():
+            if flavor["id"] not in submitted_flavor_ids:
+                retired_flavor_image_urls.append(flavor["image_url"])
+        for flavor in prepared_flavors:
+            if flavor["id"] is None:
+                db.execute(
+                    """
+                    INSERT INTO product_flavors (product_id, name, image_url, sort_order)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        saved_product_id,
+                        flavor["name"],
+                        flavor["image_url"],
+                        flavor["sort_order"],
+                    ),
+                )
+            else:
+                db.execute(
+                    """
+                    UPDATE product_flavors
+                    SET name = ?, image_url = ?, sort_order = ?
+                    WHERE id = ? AND product_id = ?
+                    """,
+                    (
+                        flavor["name"],
+                        flavor["image_url"],
+                        flavor["sort_order"],
+                        flavor["id"],
+                        saved_product_id,
+                    ),
+                )
+        removed_flavor_ids = [
+            flavor_id
+            for flavor_id in existing_flavors
+            if flavor_id not in submitted_flavor_ids
+        ]
+        if removed_flavor_ids:
+            placeholders = ", ".join("?" for _ in removed_flavor_ids)
+            db.execute(
+                f"DELETE FROM product_flavors WHERE product_id = ? AND id IN ({placeholders})",
+                (saved_product_id, *removed_flavor_ids),
+            )
+
         db.commit()
     except sqlite3.IntegrityError as exception:
         db.rollback()
         _remove_uploaded_image(new_image_path)
+        for image_path in new_flavor_image_paths:
+            _remove_uploaded_image(image_path)
+        if "idx_product_flavors_product_name" in str(exception):
+            return {"error": "Flavor names must be unique for this product."}, 409
         if "idx_products_family_flavor" in str(exception):
             return {
                 "error": "That flavor name already exists in this flavor family."
@@ -348,10 +508,14 @@ def _save_product(product_id, data, uploaded_image=None):
     except Exception:
         db.rollback()
         _remove_uploaded_image(new_image_path)
+        for image_path in new_flavor_image_paths:
+            _remove_uploaded_image(image_path)
         raise
 
     if new_image_path and previous_image_url != image_url:
         _remove_saved_product_image(previous_image_url)
+    for image_url_to_remove in retired_flavor_image_urls:
+        _remove_saved_product_image(image_url_to_remove)
 
     status = 201 if product_id is None else 200
     return {
@@ -363,7 +527,8 @@ def _save_product(product_id, data, uploaded_image=None):
 
 @bp.get("")
 def list_products():
-    rows = get_db().execute(
+    db = get_db()
+    rows = db.execute(
         """
         SELECT
             p.id AS product_id,
@@ -424,6 +589,7 @@ def list_products():
             }
         )
 
+    _attach_product_flavors(db, products)
     return list(products.values())
 
 
@@ -493,10 +659,39 @@ def list_admin_products():
                 }
             )
 
+    _attach_product_flavors(db, products)
     return {
         "categories": [dict(category) for category in categories],
         "products": list(products.values()),
     }
+
+
+def _attach_product_flavors(db, products):
+    """Attach each product's separately imaged flavor options."""
+    product_ids = list(products)
+    if not product_ids:
+        return
+    placeholders = ", ".join("?" for _ in product_ids)
+    rows = db.execute(
+        f"""
+        SELECT id, product_id, name, image_url, sort_order
+        FROM product_flavors
+        WHERE product_id IN ({placeholders})
+        ORDER BY product_id, sort_order, id
+        """,
+        product_ids,
+    ).fetchall()
+    for product in products.values():
+        product["flavors"] = []
+    for row in rows:
+        products[row["product_id"]]["flavors"].append(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "image_url": row["image_url"],
+                "sort_order": row["sort_order"],
+            }
+        )
 
 
 @bp.post("/categories")
@@ -540,15 +735,17 @@ def create_product_category():
 @bp.post("")
 @admin_required
 def create_product():
-    data, uploaded_image = _read_product_request()
-    return _save_product(None, data, uploaded_image)
+    data, uploaded_image, uploaded_flavor_images = _read_product_request()
+    return _save_product(None, data, uploaded_image, uploaded_flavor_images)
 
 
 @bp.put("/<int:product_id>")
 @admin_required
 def update_product(product_id):
-    data, uploaded_image = _read_product_request()
-    return _save_product(product_id, data, uploaded_image)
+    data, uploaded_image, uploaded_flavor_images = _read_product_request()
+    return _save_product(
+        product_id, data, uploaded_image, uploaded_flavor_images
+    )
 
 
 @bp.delete("/<int:product_id>")
@@ -617,9 +814,14 @@ def _read_product_request():
         except (TypeError, ValueError):
             data = None
         uploaded_image = request.files.get("image")
-        return data, uploaded_image
+        uploaded_flavor_images = {
+            key.removeprefix("flavor-"): uploaded_file
+            for key, uploaded_file in request.files.items()
+            if key.startswith("flavor-")
+        }
+        return data, uploaded_image, uploaded_flavor_images
 
-    return request.get_json(silent=True), None
+    return request.get_json(silent=True), None, {}
 
 
 @bp.get("/images/<filename>")

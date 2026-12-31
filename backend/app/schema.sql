@@ -53,6 +53,22 @@ CREATE TABLE IF NOT EXISTS product_options (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS product_flavors (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+    FOREIGN KEY (product_id) REFERENCES products(id)
+        ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_flavors_product_name
+ON product_flavors(product_id, name COLLATE NOCASE);
+
+CREATE INDEX IF NOT EXISTS idx_product_flavors_product_order
+ON product_flavors(product_id, sort_order, id);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_products_category_name
 ON products(category_id, name);
 

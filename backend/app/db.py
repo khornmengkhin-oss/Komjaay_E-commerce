@@ -16,6 +16,7 @@ def get_db():
         _ensure_product_image_column(g.db)
         _ensure_product_image_position_columns(g.db)
         _ensure_product_flavor_columns(g.db)
+        _ensure_product_flavors_table(g.db)
         _ensure_order_cancellation_column(g.db)
         _ensure_business_applications_table(g.db)
 
@@ -102,6 +103,41 @@ def _ensure_product_flavor_columns(connection):
         CREATE UNIQUE INDEX IF NOT EXISTS idx_products_family_flavor
         ON products(family_name COLLATE NOCASE, flavor_name COLLATE NOCASE)
         WHERE family_name IS NOT NULL AND flavor_name IS NOT NULL
+        """
+    )
+    connection.commit()
+
+
+def _ensure_product_flavors_table(connection):
+    """Create the independently imaged flavor options for a product."""
+    table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if table is None:
+        return
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS product_flavors (
+            id INTEGER PRIMARY KEY,
+            product_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            image_url TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+            FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_product_flavors_product_name
+        ON product_flavors(product_id, name COLLATE NOCASE)
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_product_flavors_product_order
+        ON product_flavors(product_id, sort_order, id)
         """
     )
     connection.commit()

@@ -3631,19 +3631,19 @@ h3 {
 
 .shopping-flavor-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 10px;
 }
 
 .shopping-flavor-card,
 .shopping-flavor-placeholder {
   min-width: 0;
-  min-height: 78px;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px;
+  grid-template-columns: 1fr;
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--surface);
@@ -3673,13 +3673,13 @@ h3 {
 }
 
 .shopping-flavor-image {
-  width: 48px;
-  height: 58px;
+  width: 100%;
+  height: 116px;
   display: grid;
   place-items: center;
   overflow: hidden;
   border: 1px solid rgba(151, 18, 31, 0.1);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface-soft);
 }
 
@@ -3704,7 +3704,7 @@ h3 {
 }
 
 .shopping-flavor-copy strong {
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 
 .shopping-flavor-copy small {
